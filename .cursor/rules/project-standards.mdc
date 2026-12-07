@@ -12,7 +12,7 @@ Every behavior change needs a happy-path test and at least one failure test.
 - Pure logic (`imports/api` helpers with no Meteor) is tested with `npm run test:unit`.
 - Method or publication changes also need `npm run test:app`.
 - Run `npm run lint` on the files you edit.
-- Build, test-app, and deploy commands must finish through `scripts/with-cleanup.sh` or `buildpack-run.sh`. That removes test and production build output, and deletes local accounts whose email ends in `@giftmas.test` or `@example.com`, along with their parties. On the Heroku slug it keeps `.meteor/heroku_build` and `.profile.d`.
+- Build, test-app, and deploy commands must finish through `scripts/with-cleanup.sh` or `buildpack-run.sh`. That removes test and production build output, drops `meteortesting` lines from `.meteor/packages` and `.meteor/versions`, and deletes local accounts whose email ends in `@giftmas.test` or `@example.com`, along with their parties. On the Heroku slug it keeps `.meteor/heroku_build` and `.profile.d`.
 
 Do not publish assignments, access-code hashes, or plaintext codes. A shared party link is not permission to draw or reveal a name.
 

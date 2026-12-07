@@ -31,9 +31,11 @@ if [ -d .meteor/local ]; then
   find .meteor/local \( -name "* 2" -o -name "* 2.*" \) -delete
 fi
 
-if [ -f .meteor/packages ] && grep -q "meteortesting:" .meteor/packages; then
-  grep -v "meteortesting:" .meteor/packages > .meteor/packages.clean
-  mv .meteor/packages.clean .meteor/packages
-fi
+for meteor_file in .meteor/packages .meteor/versions; do
+  if [ -f "$meteor_file" ] && grep -q "meteortesting:" "$meteor_file"; then
+    grep -v "meteortesting:" "$meteor_file" > "$meteor_file.clean"
+    mv "$meteor_file.clean" "$meteor_file"
+  fi
+done
 
 node scripts/clean-test-data.mjs
