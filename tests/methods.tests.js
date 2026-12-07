@@ -52,6 +52,25 @@ async function call(name, userId, args) {
   return connection.callAsync(name, ...args);
 }
 
+async function addPeople(ownerId, partyId, names) {
+  const people = [];
+  for (const name of names) {
+    people.push(await call("parties.addParticipant", ownerId, [partyId, name]));
+  }
+  return people;
+}
+
+async function recordDraws(partyId, pairs) {
+  for (const [giver, giftee] of pairs) {
+    await Assignments.insertAsync({
+      partyId,
+      participantId: giver.participantId,
+      gifteeId: giftee.participantId,
+      drawnAt: new Date(),
+    });
+  }
+}
+
 async function errorCode(fn) {
   try {
     await fn();
@@ -336,6 +355,110 @@ describe("party methods", function () {
         call("participants.draw", null, [party.shareToken, cam.participantId, cam.accessToken]),
       ),
       "draw-blocked",
+    );
+  });
+
+  it("avoids the giftee from the owner's previous party", async function () {
+    const ownerId = await createOwner();
+    const firstId = await call("parties.create", ownerId, ["Last year"]);
+    await Parties.updateAsync({ _id: firstId }, { $set: { createdAt: new Date("2020-01-01") } });
+    const [ada, bea, cam] = await addPeople(ownerId, firstId, ["Ada", "Bea", "Cam"]);
+    await recordDraws(firstId, [
+      [ada, bea],
+      [bea, cam],
+      [cam, ada],
+    ]);
+
+    const secondId = await call("parties.create", ownerId, ["This year"]);
+    const [adaNow, beaNow, camNow] = await addPeople(ownerId, secondId, ["ada", "bea", "cam"]);
+    const party = await Parties.findOneAsync(secondId);
+    const drawn = {};
+    for (const person of [adaNow, beaNow, camNow]) {
+      const result = await call("participants.draw", null, [
+        party.shareToken,
+        person.participantId,
+        person.accessToken,
+      ]);
+      drawn[person.participantId] = result.gifteeName;
+    }
+
+    assert.strictEqual(drawn[adaNow.participantId], "cam");
+    assert.strictEqual(drawn[beaNow.participantId], "ada");
+    assert.strictEqual(drawn[camNow.participantId], "bea");
+  });
+
+  it("repeats a giftee only when no other match exists", async function () {
+    const ownerId = await createOwner();
+    const firstId = await call("parties.create", ownerId, ["Last year"]);
+    await Parties.updateAsync({ _id: firstId }, { $set: { createdAt: new Date("2020-01-01") } });
+    const [ada, bea] = await addPeople(ownerId, firstId, ["Ada", "Bea"]);
+    await recordDraws(firstId, [
+      [ada, bea],
+      [bea, ada],
+    ]);
+
+    const secondId = await call("parties.create", ownerId, ["This year"]);
+    const [adaNow, beaNow] = await addPeople(ownerId, secondId, ["Ada", "Bea"]);
+    const party = await Parties.findOneAsync(secondId);
+    assert.strictEqual(
+      (
+        await call("participants.draw", null, [
+          party.shareToken,
+          adaNow.participantId,
+          adaNow.accessToken,
+        ])
+      ).gifteeName,
+      "Bea",
+    );
+    assert.strictEqual(
+      (
+        await call("participants.draw", null, [
+          party.shareToken,
+          beaNow.participantId,
+          beaNow.accessToken,
+        ])
+      ).gifteeName,
+      "Ada",
+    );
+
+    const otherId = await createOwner();
+    const otherPartyId = await call("parties.create", otherId, ["Elsewhere"]);
+    await Parties.updateAsync(
+      { _id: otherPartyId },
+      { $set: { createdAt: new Date("2024-01-01") } },
+    );
+    const [otherAda, otherBea, otherCam] = await addPeople(otherId, otherPartyId, [
+      "Ada",
+      "Bea",
+      "Cam",
+    ]);
+    await recordDraws(otherPartyId, [
+      [otherAda, otherBea],
+      [otherBea, otherCam],
+      [otherCam, otherAda],
+    ]);
+
+    const groupId = await createOwner();
+    const priorId = await call("parties.create", groupId, ["Prior"]);
+    await Parties.updateAsync({ _id: priorId }, { $set: { createdAt: new Date("2021-01-01") } });
+    const [priorAda, priorBea, priorCam] = await addPeople(groupId, priorId, ["Ada", "Bea", "Cam"]);
+    await recordDraws(priorId, [
+      [priorAda, priorCam],
+      [priorBea, priorAda],
+      [priorCam, priorBea],
+    ]);
+    const currentId = await call("parties.create", groupId, ["Current"]);
+    const [adaAgain] = await addPeople(groupId, currentId, ["Ada", "Bea", "Cam"]);
+    const current = await Parties.findOneAsync(currentId);
+    assert.strictEqual(
+      (
+        await call("participants.draw", null, [
+          current.shareToken,
+          adaAgain.participantId,
+          adaAgain.accessToken,
+        ])
+      ).gifteeName,
+      "Bea",
     );
   });
 

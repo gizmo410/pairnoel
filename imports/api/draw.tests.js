@@ -1,5 +1,5 @@
 import assert from "assert";
-import { pickGiftee } from "./draw";
+import { pickGiftee, previousAvoidPairs } from "./draw";
 
 function createRandom(seed) {
   let state = seed >>> 0;
@@ -18,7 +18,7 @@ function shuffle(values, random) {
   return copy;
 }
 
-function drawEveryone(participantIds, random) {
+function drawEveryone(participantIds, random, avoidPairs = []) {
   const assignments = [];
   for (const drawerId of shuffle(participantIds, random)) {
     const gifteeId = pickGiftee({
@@ -26,6 +26,7 @@ function drawEveryone(participantIds, random) {
       assignments,
       drawerId,
       random,
+      avoidPairs,
     });
     assert.ok(gifteeId, `${drawerId} should receive a giftee`);
     assert.notStrictEqual(gifteeId, drawerId);
@@ -37,7 +38,15 @@ function drawEveryone(participantIds, random) {
     assignments.map((assignment) => assignment.gifteeId).sort(),
     [...participantIds].sort(),
   );
+  return assignments;
 }
+
+const participants = [
+  { _id: "ada", nameKey: "ada" },
+  { _id: "bea", nameKey: "bea" },
+  { _id: "cam", nameKey: "cam" },
+  { _id: "dee", nameKey: "dee" },
+];
 
 describe("pickGiftee", function () {
   it("returns null for a single person", function () {
@@ -116,6 +125,39 @@ describe("pickGiftee", function () {
     );
   });
 
+  it("avoids last year's giftee when another fair match exists", function () {
+    const avoidPairs = [
+      { giverId: "a", gifteeId: "b" },
+      { giverId: "b", gifteeId: "a" },
+      { giverId: "c", gifteeId: "d" },
+      { giverId: "d", gifteeId: "c" },
+    ];
+    const participantIds = ["a", "b", "c", "d"];
+    for (let seed = 1; seed <= 12; seed += 1) {
+      const assignments = drawEveryone(participantIds, createRandom(seed), avoidPairs);
+      for (const pair of avoidPairs) {
+        const assignment = assignments.find((item) => item.participantId === pair.giverId);
+        assert.notStrictEqual(assignment.gifteeId, pair.gifteeId);
+      }
+    }
+  });
+
+  it("still assigns the only partner when that repeats last year", function () {
+    assert.strictEqual(
+      pickGiftee({
+        participantIds: ["a", "b"],
+        assignments: [],
+        drawerId: "a",
+        avoidPairs: [
+          { giverId: "a", gifteeId: "b" },
+          { giverId: "b", gifteeId: "a" },
+        ],
+        random: () => 0,
+      }),
+      "b",
+    );
+  });
+
   it("chooses among every fair giftee", function () {
     assert.strictEqual(
       pickGiftee({
@@ -134,6 +176,43 @@ describe("pickGiftee", function () {
         random: () => 0.99,
       }),
       "c",
+    );
+  });
+});
+
+describe("previousAvoidPairs", function () {
+  it("uses the newest party in which that person drew", function () {
+    assert.deepStrictEqual(
+      previousAvoidPairs({
+        participants,
+        previousParties: [
+          { assignments: [{ giverNameKey: "bea", gifteeNameKey: "cam" }] },
+          {
+            assignments: [
+              { giverNameKey: "ada", gifteeNameKey: "cam" },
+              { giverNameKey: "bea", gifteeNameKey: "ada" },
+            ],
+          },
+          { assignments: [{ giverNameKey: "ada", gifteeNameKey: "bea" }] },
+        ],
+      }),
+      [
+        { giverId: "ada", gifteeId: "cam" },
+        { giverId: "bea", gifteeId: "cam" },
+      ],
+    );
+  });
+
+  it("adds no pair when the previous giftee is not in this party", function () {
+    assert.deepStrictEqual(
+      previousAvoidPairs({
+        participants,
+        previousParties: [
+          { assignments: [{ giverNameKey: "ada", gifteeNameKey: "zoe" }] },
+          { assignments: [{ giverNameKey: "ada", gifteeNameKey: "cam" }] },
+        ],
+      }),
+      [],
     );
   });
 });

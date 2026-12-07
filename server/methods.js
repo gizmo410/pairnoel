@@ -1,7 +1,7 @@
 import { check, Match } from "meteor/check";
 import { Meteor } from "meteor/meteor";
 import { Random } from "meteor/random";
-import { pickGiftee } from "/imports/api/draw";
+import { pickGiftee, previousAvoidPairs } from "/imports/api/draw";
 import { Parties } from "/imports/api/parties";
 import { Participants } from "/imports/api/participants";
 import { accessTokenMatches, createAccessCode, hashToken } from "/imports/api/tokens";
@@ -151,6 +151,44 @@ async function requireDrawnMember(shareToken, userId) {
   return { party, participant, assignment };
 }
 
+async function avoidPairsFor(party, participants) {
+  const earlier = await Parties.find(
+    { ownerId: party.ownerId, createdAt: { $lt: party.createdAt } },
+    { sort: { createdAt: -1 }, fields: { _id: 1 } },
+  ).fetchAsync();
+  if (earlier.length === 0) return [];
+
+  const partyIds = earlier.map((item) => item._id);
+  const pastPeople = await Participants.find(
+    { partyId: { $in: partyIds } },
+    { fields: { _id: 1, partyId: 1, nameKey: 1 } },
+  ).fetchAsync();
+  const pastById = new Map(pastPeople.map((person) => [person._id, person]));
+  const pastAssignments = await Assignments.find(
+    { partyId: { $in: partyIds } },
+    { fields: { partyId: 1, participantId: 1, gifteeId: 1 } },
+  ).fetchAsync();
+
+  const assignmentsByParty = new Map(partyIds.map((id) => [id, []]));
+  for (const assignment of pastAssignments) {
+    const giver = pastById.get(assignment.participantId);
+    const giftee = pastById.get(assignment.gifteeId);
+    const list = giver && assignmentsByParty.get(assignment.partyId);
+    if (!list) continue;
+    list.push({
+      giverNameKey: giver.nameKey,
+      gifteeNameKey: giftee ? giftee.nameKey : null,
+    });
+  }
+
+  return previousAvoidPairs({
+    participants: participants.map((person) => ({ _id: person._id, nameKey: person.nameKey })),
+    previousParties: earlier.map((item) => ({
+      assignments: assignmentsByParty.get(item._id) || [],
+    })),
+  });
+}
+
 async function drawOnce(party, participantId) {
   const existing = await Assignments.findOneAsync({
     partyId: party._id,
@@ -170,6 +208,7 @@ async function drawOnce(party, participantId) {
       gifteeId: assignment.gifteeId,
     })),
     drawerId: participantId,
+    avoidPairs: await avoidPairsFor(party, participants),
   });
   if (!gifteeId) throw new Meteor.Error("draw-blocked");
 
