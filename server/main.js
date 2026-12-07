@@ -7,6 +7,7 @@ import { Assignments } from "./assignments";
 import "./methods";
 import "./publish";
 import "./rateLimit";
+import "./mail";
 
 Accounts.config({
   sendVerificationEmail: false,

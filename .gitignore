@@ -1,8 +1,10 @@
 node_modules/
 .eslintcache
 
-# Local environment files. Meteor does not load these; do not commit connection strings.
+# Local environment files. Do not commit connection strings or API keys.
+# The server reads brevo.env for the local Brevo API key. Heroku uses BREVO_API_KEY.
 atlas-credentials.env
+brevo.env
 .env
 .env.*
 !.env.example

@@ -1,6 +1,7 @@
 import assert from "assert";
 import { createHash } from "crypto";
 import { Accounts } from "meteor/accounts-base";
+import { Email } from "meteor/email";
 import { DDP } from "meteor/ddp-client";
 import { Meteor } from "meteor/meteor";
 import { Random } from "meteor/random";
@@ -955,5 +956,77 @@ describe("party methods", function () {
       items: [],
       budget: null,
     });
+  });
+});
+
+describe("account mail", function () {
+  let transport;
+
+  beforeEach(function () {
+    transport = Email.customTransport;
+  });
+
+  afterEach(function () {
+    Email.customTransport = transport;
+  });
+
+  after(async function () {
+    await Meteor.users.removeAsync({ "emails.address": /@pairnoel\.test$/i });
+  });
+
+  it("sends a Dutch welcome and a notice when an account is created", async function () {
+    const sent = [];
+    Email.customTransport = async (options) => {
+      sent.push(options);
+    };
+    const email = `${Random.id()}@pairnoel.test`;
+    const userId = await Accounts.createUserAsync({
+      email,
+      password: "password1",
+      language: "nl",
+    });
+    try {
+      assert.strictEqual(sent.length, 2);
+      assert.strictEqual(sent[0].to, email);
+      assert.match(sent[0].subject, /Pairnoel-account/);
+      assert.match(sent[0].text, /vertrouwen/);
+      assert.strictEqual(sent[1].to, "gizmo410@gmail.com");
+      assert.match(sent[1].text, new RegExp(email));
+      const user = await Meteor.users.findOneAsync(userId);
+      assert.ok(user);
+      assert.strictEqual(user.language, undefined);
+    } finally {
+      await Meteor.users.removeAsync(userId);
+    }
+  });
+
+  it("keeps the account when the first mail fails and still sends the notice", async function () {
+    let calls = 0;
+    Email.customTransport = async () => {
+      calls += 1;
+      if (calls === 1) throw new Error("brevo down");
+    };
+    const email = `${Random.id()}@pairnoel.test`;
+    const userId = await Accounts.createUserAsync({ email, password: "password1", language: "en" });
+    try {
+      assert.strictEqual(calls, 2);
+      assert.ok(await Meteor.users.findOneAsync(userId));
+    } finally {
+      await Meteor.users.removeAsync(userId);
+    }
+  });
+
+  it("sends nothing for a giftmas.test account", async function () {
+    const sent = [];
+    Email.customTransport = async (options) => {
+      sent.push(options);
+    };
+    const email = `${Random.id()}@giftmas.test`;
+    const userId = await Accounts.createUserAsync({ email, password: "password1" });
+    try {
+      assert.deepStrictEqual(sent, []);
+    } finally {
+      await Meteor.users.removeAsync(userId);
+    }
   });
 });

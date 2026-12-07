@@ -23,6 +23,10 @@
     "MONGO_URL": {
       "description": "MongoDB connection string. Example: mongodb+srv://user:pass@cluster.mongodb.net/pairnoel?retryWrites=true&w=majority",
       "required": true
+    },
+    "BREVO_API_KEY": {
+      "description": "Brevo transactional API key. Every message is sent from pairnoel@craffft-it.com. That sender must be verified in Brevo.",
+      "required": true
     }
   }
 }

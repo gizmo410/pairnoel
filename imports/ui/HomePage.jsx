@@ -169,7 +169,7 @@ const PartyManager = ({ email, loading, navigate, participants, parties, userId 
 };
 
 const AuthCard = () => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const cardRef = useRef(null);
@@ -201,7 +201,11 @@ const AuthCard = () => {
     setPending(true);
     try {
       if (isRegister) {
-        await Accounts.createUserAsync({ email: cleaned, password });
+        await Accounts.createUserAsync({
+          email: cleaned,
+          password,
+          language: (i18n.resolvedLanguage || "en").slice(0, 2),
+        });
       } else {
         await Meteor.loginWithPasswordAsync(cleaned, password);
       }
