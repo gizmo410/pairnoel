@@ -23,6 +23,13 @@ describe("messageFor", function () {
     );
   });
 
+  it("maps an impossible exclusion to its message", function () {
+    assert.strictEqual(
+      messageFor({ error: "exclusions-impossible" }, t),
+      "errors.exclusions-impossible",
+    );
+  });
+
   it("keeps an unknown failure generic", function () {
     const error = { error: 500, reason: "Something else" };
     assert.strictEqual(isAccountExists(error), false);

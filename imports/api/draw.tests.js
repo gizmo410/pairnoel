@@ -1,5 +1,5 @@
 import assert from "assert";
-import { pickGiftee, previousAvoidPairs } from "./draw";
+import { canCompleteDraw, exclusionPairsFrom, pickGiftee, previousAvoidPairs } from "./draw";
 
 function createRandom(seed) {
   let state = seed >>> 0;
@@ -18,7 +18,7 @@ function shuffle(values, random) {
   return copy;
 }
 
-function drawEveryone(participantIds, random, avoidPairs = []) {
+function drawEveryone(participantIds, random, avoidPairs = [], exclusionPairs = []) {
   const assignments = [];
   for (const drawerId of shuffle(participantIds, random)) {
     const gifteeId = pickGiftee({
@@ -27,6 +27,7 @@ function drawEveryone(participantIds, random, avoidPairs = []) {
       drawerId,
       random,
       avoidPairs,
+      exclusionPairs,
     });
     assert.ok(gifteeId, `${drawerId} should receive a giftee`);
     assert.notStrictEqual(gifteeId, drawerId);
@@ -158,6 +159,72 @@ describe("pickGiftee", function () {
     );
   });
 
+  it("keeps several exclusions for one giver across a full draw", function () {
+    const exclusionPairs = [
+      { giverId: "a", gifteeId: "b" },
+      { giverId: "a", gifteeId: "c" },
+      { giverId: "b", gifteeId: "a" },
+    ];
+    const participantIds = ["a", "b", "c", "d"];
+    for (let seed = 1; seed <= 12; seed += 1) {
+      const assignments = drawEveryone(participantIds, createRandom(seed), [], exclusionPairs);
+      for (const pair of exclusionPairs) {
+        const assignment = assignments.find((item) => item.participantId === pair.giverId);
+        assert.notStrictEqual(assignment.gifteeId, pair.gifteeId);
+      }
+    }
+  });
+
+  it("refuses the only partner when that person is excluded", function () {
+    assert.strictEqual(
+      pickGiftee({
+        participantIds: ["a", "b"],
+        assignments: [],
+        drawerId: "a",
+        exclusionPairs: [{ giverId: "a", gifteeId: "b" }],
+        random: () => 0,
+      }),
+      null,
+    );
+  });
+
+  it("still lets the excluded person draw the other way", function () {
+    assert.strictEqual(
+      pickGiftee({
+        participantIds: ["a", "b", "c"],
+        assignments: [],
+        drawerId: "b",
+        exclusionPairs: [{ giverId: "a", gifteeId: "b" }],
+        random: () => 0,
+      }),
+      "a",
+    );
+    assert.strictEqual(
+      pickGiftee({
+        participantIds: ["a", "b", "c"],
+        assignments: [],
+        drawerId: "b",
+        exclusionPairs: [{ giverId: "a", gifteeId: "b" }],
+        random: () => 0.99,
+      }),
+      "a",
+    );
+  });
+
+  it("drops last year's avoidance when an exclusion leaves no other match", function () {
+    assert.strictEqual(
+      pickGiftee({
+        participantIds: ["a", "b", "c"],
+        assignments: [],
+        drawerId: "a",
+        exclusionPairs: [{ giverId: "a", gifteeId: "b" }],
+        avoidPairs: [{ giverId: "a", gifteeId: "c" }],
+        random: () => 0,
+      }),
+      "c",
+    );
+  });
+
   it("chooses among every fair giftee", function () {
     assert.strictEqual(
       pickGiftee({
@@ -176,6 +243,52 @@ describe("pickGiftee", function () {
         random: () => 0.99,
       }),
       "c",
+    );
+  });
+});
+
+describe("exclusionPairsFrom", function () {
+  it("reads each member's exclusion list", function () {
+    assert.deepStrictEqual(
+      exclusionPairsFrom([
+        { _id: "a", excludedIds: ["b", "c"] },
+        { _id: "b", excludedIds: ["a"] },
+        { _id: "c" },
+      ]),
+      [
+        { giverId: "a", gifteeId: "b" },
+        { giverId: "a", gifteeId: "c" },
+        { giverId: "b", gifteeId: "a" },
+      ],
+    );
+  });
+
+  it("ignores self, unknown ids, and repeats", function () {
+    assert.deepStrictEqual(
+      exclusionPairsFrom([{ _id: "a", excludedIds: ["a", "b", "missing", "b"] }, { _id: "b" }]),
+      [{ giverId: "a", gifteeId: "b" }],
+    );
+  });
+});
+
+describe("canCompleteDraw", function () {
+  it("accepts an exclusion that still leaves a match for everyone", function () {
+    assert.strictEqual(
+      canCompleteDraw({
+        participantIds: ["a", "b", "c"],
+        exclusionPairs: [{ giverId: "a", gifteeId: "b" }],
+      }),
+      true,
+    );
+  });
+
+  it("rejects an exclusion that leaves no complete draw", function () {
+    assert.strictEqual(
+      canCompleteDraw({
+        participantIds: ["a", "b"],
+        exclusionPairs: [{ giverId: "a", gifteeId: "b" }],
+      }),
+      false,
     );
   });
 });

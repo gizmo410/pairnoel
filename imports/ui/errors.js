@@ -8,6 +8,7 @@ const CODES = new Set([
   "already-drawn",
   "not-drawn",
   "draw-blocked",
+  "exclusions-impossible",
   "invalid-token",
   "code-required",
   "in-draw",

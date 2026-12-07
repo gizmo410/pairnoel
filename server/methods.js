@@ -1,7 +1,12 @@
 import { check, Match } from "meteor/check";
 import { Meteor } from "meteor/meteor";
 import { Random } from "meteor/random";
-import { pickGiftee, previousAvoidPairs } from "/imports/api/draw";
+import {
+  canCompleteDraw,
+  exclusionPairsFrom,
+  pickGiftee,
+  previousAvoidPairs,
+} from "/imports/api/draw";
 import { Parties } from "/imports/api/parties";
 import { Participants } from "/imports/api/participants";
 import { accessTokenMatches, createAccessCode, hashToken } from "/imports/api/tokens";
@@ -209,6 +214,7 @@ async function drawOnce(party, participantId) {
     })),
     drawerId: participantId,
     avoidPairs: await avoidPairsFor(party, participants),
+    exclusionPairs: exclusionPairsFrom(participants),
   });
   if (!gifteeId) throw new Meteor.Error("draw-blocked");
 
@@ -267,6 +273,73 @@ Meteor.methods({
     });
     if (participant.hasDrawn || involved) throw new Meteor.Error("in-draw");
     await Participants.removeAsync({ _id: participantId, partyId });
+    await Participants.updateAsync(
+      { partyId },
+      { $pull: { excludedIds: participantId } },
+      { multi: true },
+    );
+    await Participants.updateAsync(
+      { partyId, excludedIds: { $size: 0 } },
+      { $unset: { excludedIds: "" } },
+      { multi: true },
+    );
+  },
+
+  async "parties.setExclusions"(partyId, participantId, excludedIds) {
+    check(partyId, String);
+    check(participantId, String);
+    check(excludedIds, [String]);
+    await requireOwnedParty(this.userId, partyId);
+    const participants = await Participants.find({ partyId }).fetchAsync();
+    const participant = participants.find((person) => person._id === participantId);
+    if (!participant) throw new Meteor.Error("participant-not-found");
+    const assignment = await Assignments.findOneAsync({ partyId, participantId });
+    if (participant.hasDrawn || assignment) throw new Meteor.Error("already-drawn");
+
+    const memberIds = new Set(participants.map((person) => person._id));
+    const cleaned = [];
+    const seen = new Set();
+    for (const gifteeId of excludedIds) {
+      if (gifteeId === participantId || !memberIds.has(gifteeId)) {
+        throw new Meteor.Error("participant-not-found");
+      }
+      if (seen.has(gifteeId)) continue;
+      seen.add(gifteeId);
+      cleaned.push(gifteeId);
+    }
+
+    const previous = new Set(Array.isArray(participant.excludedIds) ? participant.excludedIds : []);
+    const adding = cleaned.some((gifteeId) => !previous.has(gifteeId));
+    if (adding) {
+      const nextParticipants = participants.map((person) =>
+        person._id === participantId ? { ...person, excludedIds: cleaned } : person,
+      );
+      const assignments = await Assignments.find(
+        { partyId },
+        { fields: { participantId: 1, gifteeId: 1 } },
+      ).fetchAsync();
+      const possible = canCompleteDraw({
+        participantIds: participants.map((person) => person._id),
+        assignments: assignments.map((item) => ({
+          participantId: item.participantId,
+          gifteeId: item.gifteeId,
+        })),
+        exclusionPairs: exclusionPairsFrom(nextParticipants),
+      });
+      if (!possible) throw new Meteor.Error("exclusions-impossible");
+    }
+
+    if (cleaned.length === 0) {
+      await Participants.updateAsync(
+        { _id: participantId, partyId },
+        { $unset: { excludedIds: "" } },
+      );
+      return;
+    }
+    await Participants.updateAsync(
+      { _id: participantId, partyId },
+      { $set: { excludedIds: cleaned } },
+    );
   },
 
   async "parties.resetDraw"(partyId, participantId) {

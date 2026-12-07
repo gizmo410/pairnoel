@@ -245,36 +245,44 @@ const PartyEditor = ({ party, participants, onDeleted }) => {
         <ul className="person-list">
           {participants.map((person) => (
             <li className="person-row card" key={person._id}>
-              <div>
-                <p className="person-name">{person.name}</p>
-                <p className="hint">{person.hasDrawn ? t("party.drawn") : t("party.waiting")}</p>
-              </div>
-              <div className="person-actions">
-                <button
-                  className="button button-small"
-                  type="button"
-                  onClick={() => rotateCode(person)}
-                >
-                  {t("party.newCode")}
-                </button>
-                {person.hasDrawn ? (
+              <div className="person-main">
+                <div>
+                  <p className="person-name">{person.name}</p>
+                  <p className="hint">{person.hasDrawn ? t("party.drawn") : t("party.waiting")}</p>
+                </div>
+                <div className="person-actions">
                   <button
                     className="button button-small"
                     type="button"
-                    onClick={() => resetDraw(person)}
+                    onClick={() => rotateCode(person)}
                   >
-                    {t("party.reset")}
+                    {t("party.newCode")}
                   </button>
-                ) : (
-                  <button
-                    className="button button-small"
-                    type="button"
-                    onClick={() => removePerson(person)}
-                  >
-                    {t("party.remove")}
-                  </button>
-                )}
+                  {person.hasDrawn ? (
+                    <button
+                      className="button button-small"
+                      type="button"
+                      onClick={() => resetDraw(person)}
+                    >
+                      {t("party.reset")}
+                    </button>
+                  ) : (
+                    <button
+                      className="button button-small"
+                      type="button"
+                      onClick={() => removePerson(person)}
+                    >
+                      {t("party.remove")}
+                    </button>
+                  )}
+                </div>
               </div>
+              <ExclusionList
+                partyId={party._id}
+                person={person}
+                participants={participants}
+                onError={setError}
+              />
             </li>
           ))}
         </ul>
@@ -282,6 +290,72 @@ const PartyEditor = ({ party, participants, onDeleted }) => {
       <button className="button button-danger" type="button" onClick={deleteParty}>
         {t("party.deleteParty")}
       </button>
+    </div>
+  );
+};
+
+const ExclusionList = ({ partyId, person, participants, onError }) => {
+  const { t } = useTranslation();
+  const [pending, setPending] = useState(false);
+  const [blockedName, setBlockedName] = useState("");
+  const others = participants.filter((other) => other._id !== person._id);
+  const excluded = new Set(person.excludedIds || []);
+  const excludedNames = others
+    .filter((other) => excluded.has(other._id))
+    .map((other) => other.name);
+
+  if (others.length === 0) return null;
+
+  async function toggle(other) {
+    if (pending || person.hasDrawn) return;
+    setBlockedName("");
+    const next = new Set(excluded);
+    if (next.has(other._id)) next.delete(other._id);
+    else next.add(other._id);
+    setPending(true);
+    try {
+      await Meteor.callAsync("parties.setExclusions", partyId, person._id, [...next]);
+    } catch (caught) {
+      if (errorCode(caught) === "exclusions-impossible") setBlockedName(other.name);
+      else onError(caught);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <div className="exclusions-block">
+      <fieldset className="exclusions" disabled={person.hasDrawn || pending}>
+        <legend>{t("party.exclusionsTitle", { name: person.name })}</legend>
+        <p className="hint">{t("party.exclusionsHelp", { name: person.name })}</p>
+        {person.hasDrawn ? (
+          <p className="hint">{t("party.exclusionsLocked", { name: person.name })}</p>
+        ) : null}
+        <ul className="exclusion-list">
+          {others.map((other) => (
+            <li key={other._id}>
+              <label className="exclusion-option">
+                <input
+                  type="checkbox"
+                  checked={excluded.has(other._id)}
+                  onChange={() => toggle(other)}
+                />
+                <span>{other.name}</span>
+              </label>
+            </li>
+          ))}
+        </ul>
+        <p className="hint">
+          {excludedNames.length === 0
+            ? t("party.exclusionsNone", { name: person.name })
+            : t("party.exclusionsSummary", { names: excludedNames.join(", ") })}
+        </p>
+      </fieldset>
+      {blockedName ? (
+        <p className="field-error" role="alert">
+          {t("party.exclusionsBlocked", { name: person.name, other: blockedName })}
+        </p>
+      ) : null}
     </div>
   );
 };

@@ -7,6 +7,7 @@ import { WishlistItems } from "/imports/api/wishlists";
 
 export const partyFields = { name: 1, shareToken: 1, createdAt: 1 };
 export const participantFields = { partyId: 1, name: 1, hasDrawn: 1, createdAt: 1 };
+export const ownerParticipantFields = { ...participantFields, excludedIds: 1 };
 const membershipFields = { ...participantFields, userId: 1 };
 
 // Assignments, access-code hashes, and other people's wishlists stay on the
@@ -16,7 +17,7 @@ Meteor.publish("parties.mine", function () {
   if (!this.userId) return this.ready();
   return [
     Parties.find({ ownerId: this.userId }, { fields: { ...partyFields, ownerId: 1 } }),
-    Participants.find({ ownerId: this.userId }, { fields: participantFields }),
+    Participants.find({ ownerId: this.userId }, { fields: ownerParticipantFields }),
   ];
 });
 

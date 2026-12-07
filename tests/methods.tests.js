@@ -8,7 +8,7 @@ import { Parties } from "/imports/api/parties";
 import { Participants } from "/imports/api/participants";
 import { WishlistItems } from "/imports/api/wishlists";
 import { Assignments } from "/server/assignments";
-import { participantFields } from "/server/publish";
+import { ownerParticipantFields, participantFields } from "/server/publish";
 
 const userIds = [];
 const owners = new Map();
@@ -191,6 +191,13 @@ describe("party methods", function () {
       "name",
       "partyId",
     ]);
+    assert.deepStrictEqual(Object.keys(ownerParticipantFields).sort(), [
+      "createdAt",
+      "excludedIds",
+      "hasDrawn",
+      "name",
+      "partyId",
+    ]);
   });
 
   it("lets the owner create a party and refuses everyone else", async function () {
@@ -355,6 +362,126 @@ describe("party methods", function () {
         call("participants.draw", null, [party.shareToken, cam.participantId, cam.accessToken]),
       ),
       "draw-blocked",
+    );
+  });
+
+  it("lets the owner exclude people from one member's draw", async function () {
+    const ownerId = await createOwner();
+    const strangerId = await createOwner();
+    const memberId = await createOwner();
+    const partyId = await call("parties.create", ownerId, ["Tree"]);
+    const party = await Parties.findOneAsync(partyId);
+    const ada = await call("parties.addParticipant", ownerId, [partyId, "Ada"]);
+    const bea = await call("parties.addParticipant", ownerId, [partyId, "Bea"]);
+
+    assert.strictEqual(
+      await errorCode(() =>
+        call("parties.setExclusions", strangerId, [
+          partyId,
+          ada.participantId,
+          [bea.participantId],
+        ]),
+      ),
+      "not-authorized",
+    );
+    assert.strictEqual(
+      await errorCode(() =>
+        call("parties.setExclusions", ownerId, [partyId, ada.participantId, [ada.participantId]]),
+      ),
+      "participant-not-found",
+    );
+    assert.strictEqual(
+      await errorCode(() =>
+        call("parties.setExclusions", ownerId, [partyId, ada.participantId, ["missing"]]),
+      ),
+      "participant-not-found",
+    );
+    assert.strictEqual(
+      await errorCode(() =>
+        call("parties.setExclusions", ownerId, [partyId, ada.participantId, [bea.participantId]]),
+      ),
+      "exclusions-impossible",
+    );
+    assert.strictEqual((await Participants.findOneAsync(ada.participantId)).excludedIds, undefined);
+
+    const cam = await call("parties.addParticipant", ownerId, [partyId, "Cam"]);
+    const dee = await call("parties.addParticipant", ownerId, [partyId, "Dee"]);
+    await call("parties.setExclusions", ownerId, [
+      partyId,
+      ada.participantId,
+      [bea.participantId, bea.participantId, dee.participantId],
+    ]);
+    assert.deepStrictEqual((await Participants.findOneAsync(ada.participantId)).excludedIds, [
+      bea.participantId,
+      dee.participantId,
+    ]);
+    assert.strictEqual(
+      await errorCode(() =>
+        call("parties.setExclusions", ownerId, [
+          partyId,
+          ada.participantId,
+          [bea.participantId, cam.participantId, dee.participantId],
+        ]),
+      ),
+      "exclusions-impossible",
+    );
+    assert.deepStrictEqual((await Participants.findOneAsync(ada.participantId)).excludedIds, [
+      bea.participantId,
+      dee.participantId,
+    ]);
+
+    await call("parties.removeParticipant", ownerId, [partyId, dee.participantId]);
+    assert.deepStrictEqual((await Participants.findOneAsync(ada.participantId)).excludedIds, [
+      bea.participantId,
+    ]);
+    await call("parties.setExclusions", ownerId, [partyId, cam.participantId, [ada.participantId]]);
+
+    const owner = owners.get(ownerId);
+    const ownerConnection = await login(owner.email, owner.password);
+    const owned = await track(ownerConnection, ["participants"]);
+    await subscribe(ownerConnection, "parties.mine");
+    await settled();
+    assert.deepStrictEqual(owned.participants.get(ada.participantId)?.excludedIds, [
+      bea.participantId,
+    ]);
+
+    await call("participants.unlock", memberId, [
+      party.shareToken,
+      cam.participantId,
+      cam.accessToken,
+    ]);
+    const member = owners.get(memberId);
+    const memberConnection = await login(member.email, member.password);
+    const joined = await track(memberConnection, ["participants"]);
+    await subscribe(memberConnection, "parties.joined");
+    await settled();
+    assert.strictEqual(joined.participants.get(cam.participantId)?.excludedIds, undefined);
+
+    const publicConnection = openConnection();
+    const published = await track(publicConnection, ["participants"]);
+    await subscribe(publicConnection, "party.byToken", party.shareToken);
+    await settled();
+    for (const person of published.participants.values()) {
+      assert.strictEqual(person.excludedIds, undefined);
+    }
+
+    const drawnAda = await call("participants.draw", null, [
+      party.shareToken,
+      ada.participantId,
+      ada.accessToken,
+    ]);
+    assert.strictEqual(drawnAda.gifteeName, "Cam");
+    const drawnBea = await call("participants.draw", null, [
+      party.shareToken,
+      bea.participantId,
+      bea.accessToken,
+    ]);
+    assert.strictEqual(drawnBea.gifteeName, "Ada");
+    assert.strictEqual(
+      await errorCode(() =>
+        call("parties.setExclusions", ownerId, [partyId, ada.participantId, []]),
+      ),
+      "already-drawn",
     );
   });
 
@@ -654,7 +781,12 @@ describe("party methods", function () {
 
     const member = owners.get(memberId);
     const connection = await login(member.email, member.password);
-    const docs = await track(connection, ["parties", "participants", "wishlistItems", "assignments"]);
+    const docs = await track(connection, [
+      "parties",
+      "participants",
+      "wishlistItems",
+      "assignments",
+    ]);
     await subscribe(connection, "parties.joined");
     await settled();
     assert.strictEqual(docs.parties.get(partyId)?.name, "Tree");
@@ -705,7 +837,9 @@ describe("party methods", function () {
       "invalid-description",
     );
     assert.strictEqual(
-      await errorCode(() => call("wishlists.add", beaId, ["Scarf", "", "javascript:alert(1)", null])),
+      await errorCode(() =>
+        call("wishlists.add", beaId, ["Scarf", "", "javascript:alert(1)", null]),
+      ),
       "invalid-url",
     );
     assert.strictEqual(
