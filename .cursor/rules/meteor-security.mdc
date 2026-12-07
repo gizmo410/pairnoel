@@ -8,9 +8,9 @@ alwaysApply: false
 
 `check` every method argument. Owner actions go through the party owner check. Anonymous party actions require that person's access code.
 
-Store only a SHA-256 hash of an access code. Compare with `tokenMatches`. Return the plaintext code once, to the owner who added the person or to the guest who just joined.
+Store only a SHA-256 hash of an access code. Compare with `tokenMatches`. Return the plaintext code once, to the owner who added the person or to the guest who just joined. When that person has an account, also email them the party link and their own code at that moment.
 
-Rate-limit `participants.join`, `participants.unlock`, `participants.draw`, and `participants.reveal` per connection. Keep assignment documents and `accessTokenHash` out of publications.
+Rate-limit `participants.join`, `participants.unlock`, `participants.draw`, and `participants.reveal` per connection. Rate-limit `users.search` separately. Keep assignment documents and `accessTokenHash` out of publications. Account search is a logged-in method that returns only id, name, and email.
 
 ```javascript
 // ❌ BAD

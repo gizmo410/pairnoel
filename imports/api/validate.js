@@ -21,6 +21,22 @@ export function cleanPersonName(value) {
   return cleanText(value, PERSON_NAME_MAX);
 }
 
+export function cleanGivenName(value) {
+  return cleanText(value, PERSON_NAME_MAX);
+}
+
+export function participantNameFromAccount(account, typedName = "") {
+  const source = account?.profile || account || {};
+  const first = cleanGivenName(source.firstName);
+  const last = cleanGivenName(source.lastName);
+  if (first && last) {
+    const full = cleanPersonName(`${first} ${last}`);
+    if (full) return full;
+  }
+  if (first) return first;
+  return cleanPersonName(typedName);
+}
+
 export function nameKey(name) {
   return name.toLocaleLowerCase();
 }

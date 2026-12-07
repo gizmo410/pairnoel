@@ -1,6 +1,9 @@
+import { Accounts } from "meteor/accounts-base";
 import { check, Match } from "meteor/check";
+import { Email } from "meteor/email";
 import { Meteor } from "meteor/meteor";
 import { Random } from "meteor/random";
+import { deliverAccountMails, partyInviteMail } from "/imports/api/mail";
 import {
   canCompleteDraw,
   exclusionPairsFrom,
@@ -10,6 +13,7 @@ import {
 import { Parties } from "/imports/api/parties";
 import { Participants } from "/imports/api/participants";
 import { accessTokenMatches, createAccessCode, hashToken } from "/imports/api/tokens";
+import { userSearchSelector } from "/imports/api/userSearch";
 import {
   cleanPartyName,
   cleanPersonName,
@@ -19,6 +23,7 @@ import {
   cleanWishlistUrl,
   isShareToken,
   nameKey,
+  participantNameFromAccount,
 } from "/imports/api/validate";
 import { WishlistItems } from "/imports/api/wishlists";
 import { Assignments } from "./assignments";
@@ -85,6 +90,7 @@ async function insertParticipant(party, name, userId) {
   if (userId) doc.userId = userId;
   try {
     const participantId = await Participants.insertAsync(doc);
+    if (userId) await emailLinkedMember(userId, party, accessToken);
     return { participantId, accessToken };
   } catch (error) {
     if (!isDuplicateKey(error)) throw error;
@@ -94,6 +100,44 @@ async function insertParticipant(party, name, userId) {
     }
     throw new Meteor.Error("name-taken");
   }
+}
+
+async function emailLinkedMember(userId, party, accessToken) {
+  const account = await Meteor.users.findOneAsync(userId, {
+    fields: {
+      language: 1,
+      "profile.firstName": 1,
+      "profile.lastName": 1,
+      "emails.address": 1,
+    },
+  });
+  if (!account) return;
+  const mail = partyInviteMail(
+    {
+      email: account.emails?.[0]?.address,
+      language: account.language,
+      firstName: account.profile?.firstName,
+      lastName: account.profile?.lastName,
+    },
+    {
+      partyName: party.name,
+      url: Meteor.absoluteUrl(`p/${party.shareToken}`),
+      code: accessToken,
+    },
+  );
+  if (!mail) return;
+  await deliverAccountMails(
+    [mail],
+    (message) =>
+      Email.sendAsync({
+        from: Accounts.emailTemplates.from,
+        to: message.to,
+        subject: message.subject,
+        text: message.text,
+        html: message.html,
+      }),
+    "party-mail-failed",
+  );
 }
 
 async function claimParticipant(participant, userId) {
@@ -254,11 +298,41 @@ Meteor.methods({
     });
   },
 
-  async "parties.addParticipant"(partyId, name) {
+  async "parties.addParticipant"(partyId, name, linkedUserId) {
     check(partyId, String);
     check(name, String);
+    check(linkedUserId, Match.Maybe(String));
     const party = await requireOwnedParty(this.userId, partyId);
-    return insertParticipant(party, name);
+    if (!linkedUserId) return insertParticipant(party, name);
+    const account = await Meteor.users.findOneAsync(linkedUserId, {
+      fields: { "profile.firstName": 1, "profile.lastName": 1 },
+    });
+    if (!account) throw new Meteor.Error("user-not-found");
+    return insertParticipant(party, participantNameFromAccount(account, name), linkedUserId);
+  },
+
+  async "users.search"(query) {
+    check(query, String);
+    if (!this.userId) throw new Meteor.Error("not-authorized");
+    const selector = userSearchSelector(query);
+    if (!selector) throw new Meteor.Error("query-too-short");
+    const users = await Meteor.users
+      .find(selector, {
+        fields: {
+          "profile.firstName": 1,
+          "profile.lastName": 1,
+          "emails.address": 1,
+        },
+        sort: { "profile.lastName": 1, "profile.firstName": 1 },
+        limit: 8,
+      })
+      .fetchAsync();
+    return users.map((user) => ({
+      userId: user._id,
+      firstName: user.profile?.firstName || "",
+      lastName: user.profile?.lastName || "",
+      email: user.emails?.[0]?.address || "",
+    }));
   },
 
   async "parties.removeParticipant"(partyId, participantId) {

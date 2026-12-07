@@ -12,6 +12,7 @@ import {
   mailLanguage,
   sendBrevoMessage,
 } from "/imports/api/mail";
+import { cleanGivenName } from "/imports/api/validate";
 
 const pendingLanguage = new Map();
 
@@ -36,8 +37,14 @@ Email.customTransport = (options) =>
 // onCreateUser runs before the account is stored. Record the language here,
 // then send once insertAsync has kept the account.
 Accounts.onCreateUser((options, user) => {
-  pendingLanguage.set(user._id, mailLanguage(options.language));
-  if (options.profile) user.profile = options.profile;
+  const firstName = cleanGivenName(options.profile?.firstName);
+  const lastName = cleanGivenName(options.profile?.lastName);
+  if (!firstName) throw new Meteor.Error("first-name-required");
+  if (!lastName) throw new Meteor.Error("last-name-required");
+  const language = mailLanguage(options.language);
+  user.profile = { firstName, lastName };
+  user.language = language;
+  pendingLanguage.set(user._id, language);
   return user;
 });
 
@@ -54,14 +61,17 @@ Meteor.users.insertAsync = async function (doc, ...args) {
   const language = pendingLanguage.get(doc?._id);
   pendingLanguage.delete(doc?._id);
   const email = doc?.emails?.[0]?.address;
-  await deliverAccountMails(accountCreationMails(email, language), (mail) =>
-    Email.sendAsync({
-      from: Accounts.emailTemplates.from,
-      to: mail.to,
-      subject: mail.subject,
-      text: mail.text,
-      html: mail.html,
-    }),
+  const profile = doc?.profile || {};
+  await deliverAccountMails(
+    accountCreationMails(email, language, profile.firstName, profile.lastName),
+    (mail) =>
+      Email.sendAsync({
+        from: Accounts.emailTemplates.from,
+        to: mail.to,
+        subject: mail.subject,
+        text: mail.text,
+        html: mail.html,
+      }),
   );
   return userId;
 };

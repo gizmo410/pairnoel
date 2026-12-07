@@ -5,11 +5,12 @@ import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Participants } from "/imports/api/participants";
 import { Parties } from "/imports/api/parties";
-import { cleanPersonName } from "/imports/api/validate";
+import { cleanPersonName, participantNameFromAccount } from "/imports/api/validate";
 import { copyText } from "./copyText";
 import { errorCode, messageFor } from "./errors";
 import { RequiredMark, useShownIssue } from "./Field";
 import { personNameIssue } from "./formIssues";
+import { MemberNameField } from "./MemberNameField";
 import { partyPath, partyUrl } from "./partyLink";
 
 export const PartyPage = () => {
@@ -65,6 +66,7 @@ export const PartyPage = () => {
 const PartyEditor = ({ party, participants, onDeleted }) => {
   const { t } = useTranslation();
   const [name, setName] = useState("");
+  const [selectedUser, setSelectedUser] = useState(null);
   const [error, setError] = useState(null);
   const [pending, setPending] = useState(false);
   const nameErrorId = useId();
@@ -82,9 +84,18 @@ const PartyEditor = ({ party, participants, onDeleted }) => {
     }
     setPending(true);
     try {
-      const result = await Meteor.callAsync("parties.addParticipant", party._id, name);
-      setIssued({ name: cleanPersonName(name), accessToken: result.accessToken });
+      const result = await Meteor.callAsync(
+        "parties.addParticipant",
+        party._id,
+        name,
+        selectedUser?.userId,
+      );
+      const issuedName = selectedUser
+        ? participantNameFromAccount(selectedUser, name)
+        : cleanPersonName(name);
+      setIssued({ name: issuedName, accessToken: result.accessToken });
       setName("");
+      setSelectedUser(null);
       nameCheck.reset();
       setCopied("");
     } catch (caught) {
@@ -204,18 +215,24 @@ const PartyEditor = ({ party, participants, onDeleted }) => {
           {t("party.addPerson")}
           <RequiredMark />
         </h2>
+        <p className="hint">{t("party.accountHint")}</p>
         <div className="inline-form">
-          <input
-            className={nameCheck.shown ? "input-invalid" : undefined}
-            value={name}
-            onChange={(event) => setName(event.target.value)}
+          <MemberNameField
+            name={name}
+            selectedUser={selectedUser}
+            invalid={Boolean(nameCheck.shown)}
+            describedBy={nameCheck.shown ? nameErrorId : undefined}
+            labelledBy={`${nameErrorId}-label`}
             onBlur={nameCheck.touch}
-            placeholder={t("party.namePlaceholder")}
-            aria-labelledby={`${nameErrorId}-label`}
-            aria-invalid={nameCheck.shown ? true : undefined}
-            aria-describedby={nameCheck.shown ? nameErrorId : undefined}
-            maxLength={40}
-            required
+            onNameChange={(value) => {
+              setName(value);
+              if (selectedUser && value !== selectedUser.label) setSelectedUser(null);
+            }}
+            onSelect={(account) => {
+              const label = participantNameFromAccount(account, name);
+              setSelectedUser(label ? { ...account, label } : null);
+              if (label) setName(label);
+            }}
           />
           <button className="button" type="submit" disabled={nameCheck.blocking || pending}>
             {t("party.add")}

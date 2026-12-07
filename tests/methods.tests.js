@@ -81,10 +81,10 @@ async function errorCode(fn) {
   assert.fail("expected the call to fail");
 }
 
-async function createOwner() {
+async function createOwner(profile = { firstName: "Ada", lastName: "Lovelace" }) {
   const email = `${Random.id()}@giftmas.test`;
   const password = "password1";
-  const userId = await Accounts.createUserAsync({ email, password });
+  const userId = await Accounts.createUserAsync({ email, password, profile });
   userIds.push(userId);
   owners.set(userId, { email, password });
   return userId;
@@ -178,7 +178,11 @@ describe("party methods", function () {
     const userId = await createOwner();
     const owner = owners.get(userId);
     try {
-      await Accounts.createUserAsync({ email: owner.email, password: "password2" });
+      await Accounts.createUserAsync({
+        email: owner.email,
+        password: "password2",
+        profile: { firstName: "Ada", lastName: "Lovelace" },
+      });
       assert.fail("expected the call to fail");
     } catch (error) {
       assert.match(`${error.reason || ""} ${error.message || ""}`, /email already exists/i);
@@ -957,6 +961,95 @@ describe("party methods", function () {
       budget: null,
     });
   });
+
+  it("finds accounts from the second character and hides everything else", async function () {
+    const yvesId = await createOwner({ firstName: "Yves", lastName: "Hulet" });
+    await createOwner({ firstName: "Bea", lastName: "Stone" });
+    assert.strictEqual(
+      await errorCode(() => call("users.search", null, ["Yves"])),
+      "not-authorized",
+    );
+    assert.strictEqual(
+      await errorCode(() => call("users.search", yvesId, ["Y"])),
+      "query-too-short",
+    );
+    const matches = await call("users.search", yvesId, ["Yves Hu"]);
+    assert.strictEqual(matches.length, 1);
+    assert.deepStrictEqual(Object.keys(matches[0]).sort(), [
+      "email",
+      "firstName",
+      "lastName",
+      "userId",
+    ]);
+    assert.strictEqual(matches[0].userId, yvesId);
+    assert.strictEqual(matches[0].firstName, "Yves");
+    assert.strictEqual(matches[0].lastName, "Hulet");
+    assert.deepStrictEqual(await call("users.search", yvesId, [".*"]), []);
+  });
+
+  it("emails a linked account the party link and code, and still adds a free-text name", async function () {
+    const sent = [];
+    const previous = Email.customTransport;
+    Email.customTransport = async (options) => {
+      sent.push(options);
+    };
+    try {
+      const ownerId = await createOwner();
+      const email = `${Random.id()}@pairnoel.test`;
+      const memberId = await Accounts.createUserAsync({
+        email,
+        password: "password1",
+        language: "en",
+        profile: { firstName: "Yves", lastName: "Hulet" },
+      });
+      userIds.push(memberId);
+      owners.set(memberId, { email, password: "password1" });
+      sent.length = 0;
+
+      const partyId = await call("parties.create", ownerId, ["Tree"]);
+      assert.strictEqual(
+        await errorCode(() =>
+          call("parties.addParticipant", ownerId, [partyId, "Ada", Random.id()]),
+        ),
+        "user-not-found",
+      );
+
+      const added = await call("parties.addParticipant", ownerId, [partyId, "Nope", memberId]);
+      const stored = await Participants.findOneAsync(added.participantId);
+      assert.strictEqual(stored.userId, memberId);
+      assert.strictEqual(stored.name, "Yves Hulet");
+      assert.strictEqual(stored.accessToken, undefined);
+      assert.strictEqual(sent.length, 1);
+      assert.strictEqual(sent[0].to, email);
+      assert.match(sent[0].text, new RegExp(added.accessToken));
+      assert.match(sent[0].text, /Yves Hulet/);
+      const party = await Parties.findOneAsync(partyId);
+      assert.match(sent[0].text, new RegExp(party.shareToken));
+
+      const publicConnection = openConnection();
+      const published = await track(publicConnection, ["participants"]);
+      await subscribe(publicConnection, "party.byToken", party.shareToken);
+      await settled();
+      const people = [...published.participants.values()];
+      assert.ok(people.some((person) => person.name === "Yves Hulet"));
+      for (const person of people) {
+        assert.strictEqual(person.userId, undefined);
+        assert.strictEqual(person.accessTokenHash, undefined);
+      }
+
+      sent.length = 0;
+      const plain = await call("parties.addParticipant", ownerId, [partyId, "Cam"]);
+      assert.strictEqual((await Participants.findOneAsync(plain.participantId)).userId, undefined);
+      assert.deepStrictEqual(sent, []);
+      assert.strictEqual(
+        await errorCode(() => call("parties.addParticipant", ownerId, [partyId, "Yves", memberId])),
+        "already-member",
+      );
+    } finally {
+      Email.customTransport = previous;
+      await Meteor.users.removeAsync({ "emails.address": /@pairnoel\.test$/i });
+    }
+  });
 });
 
 describe("account mail", function () {
@@ -984,17 +1077,23 @@ describe("account mail", function () {
       email,
       password: "password1",
       language: "nl",
+      profile: { firstName: "Ada", lastName: "Lovelace" },
     });
     try {
       assert.strictEqual(sent.length, 2);
       assert.strictEqual(sent[0].to, email);
       assert.match(sent[0].subject, /Pairnoel-account/);
       assert.match(sent[0].text, /vertrouwen/);
+      assert.match(sent[0].text, /Ada Lovelace/);
       assert.strictEqual(sent[1].to, "gizmo410@gmail.com");
       assert.match(sent[1].text, new RegExp(email));
+      assert.match(sent[1].text, /Ada Lovelace/);
+      assert.match(sent[1].html, /Ada Lovelace/);
       const user = await Meteor.users.findOneAsync(userId);
       assert.ok(user);
-      assert.strictEqual(user.language, undefined);
+      assert.strictEqual(user.language, "nl");
+      assert.strictEqual(user.profile.firstName, "Ada");
+      assert.strictEqual(user.profile.lastName, "Lovelace");
     } finally {
       await Meteor.users.removeAsync(userId);
     }
@@ -1007,7 +1106,12 @@ describe("account mail", function () {
       if (calls === 1) throw new Error("brevo down");
     };
     const email = `${Random.id()}@pairnoel.test`;
-    const userId = await Accounts.createUserAsync({ email, password: "password1", language: "en" });
+    const userId = await Accounts.createUserAsync({
+      email,
+      password: "password1",
+      language: "en",
+      profile: { firstName: "Ada", lastName: "Lovelace" },
+    });
     try {
       assert.strictEqual(calls, 2);
       assert.ok(await Meteor.users.findOneAsync(userId));
@@ -1016,13 +1120,36 @@ describe("account mail", function () {
     }
   });
 
+  it("refuses an account without a first or last name", async function () {
+    const email = `${Random.id()}@pairnoel.test`;
+    assert.strictEqual(
+      await errorCode(() => Accounts.createUserAsync({ email, password: "password1" })),
+      "first-name-required",
+    );
+    assert.strictEqual(
+      await errorCode(() =>
+        Accounts.createUserAsync({
+          email,
+          password: "password1",
+          profile: { firstName: "Ada", lastName: " " },
+        }),
+      ),
+      "last-name-required",
+    );
+    assert.strictEqual(await Meteor.users.findOneAsync({ "emails.address": email }), undefined);
+  });
+
   it("sends nothing for a giftmas.test account", async function () {
     const sent = [];
     Email.customTransport = async (options) => {
       sent.push(options);
     };
     const email = `${Random.id()}@giftmas.test`;
-    const userId = await Accounts.createUserAsync({ email, password: "password1" });
+    const userId = await Accounts.createUserAsync({
+      email,
+      password: "password1",
+      profile: { firstName: "Ada", lastName: "Lovelace" },
+    });
     try {
       assert.deepStrictEqual(sent, []);
     } finally {

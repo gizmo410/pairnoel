@@ -10,7 +10,13 @@ import { cleanEmail } from "/imports/api/validate";
 import { authModeFromSearch } from "./authMode";
 import { errorCode, isAccountExists, messageFor } from "./errors";
 import { Field, useShownIssue } from "./Field";
-import { emailIssue, partyNameIssue, passwordIssue } from "./formIssues";
+import {
+  emailIssue,
+  firstNameIssue,
+  lastNameIssue,
+  partyNameIssue,
+  passwordIssue,
+} from "./formIssues";
 
 export const HomePage = () => {
   const { t } = useTranslation();
@@ -175,26 +181,35 @@ const AuthCard = () => {
   const cardRef = useRef(null);
   const modeFromSearch = authModeFromSearch(searchParams.toString());
   const [mode, setMode] = useState(modeFromSearch);
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState(null);
   const [pending, setPending] = useState(false);
   const isRegister = mode === "register";
+  const firstCheck = useShownIssue(firstName, isRegister ? firstNameIssue(firstName) : null);
+  const lastCheck = useShownIssue(lastName, isRegister ? lastNameIssue(lastName) : null);
   const emailCheck = useShownIssue(email, emailIssue(email));
   const passwordCheck = useShownIssue(password, passwordIssue(password, mode));
+  const registerBlocked = isRegister && (firstCheck.blocking || lastCheck.blocking);
 
   useEffect(() => {
-    if (modeFromSearch !== "login") return;
-    setMode("login");
+    setMode(modeFromSearch);
+    if (!location.search && !location.state?.loginRequest) return;
     cardRef.current?.scrollIntoView({ block: "nearest" });
-  }, [modeFromSearch, location.key, location.state]);
+  }, [modeFromSearch, location.key, location.search, location.state]);
 
   async function onSubmit(event) {
     event.preventDefault();
     setError(null);
-    if (emailCheck.blocking || passwordCheck.blocking) {
+    if (emailCheck.blocking || passwordCheck.blocking || registerBlocked) {
       emailCheck.touch();
       passwordCheck.touch();
+      if (isRegister) {
+        firstCheck.touch();
+        lastCheck.touch();
+      }
       return;
     }
     const cleaned = cleanEmail(email);
@@ -205,12 +220,16 @@ const AuthCard = () => {
           email: cleaned,
           password,
           language: (i18n.resolvedLanguage || "en").slice(0, 2),
+          profile: { firstName, lastName },
         });
       } else {
         await Meteor.loginWithPasswordAsync(cleaned, password);
       }
     } catch (caught) {
-      if (isRegister && isAccountExists(caught)) emailCheck.reject("account-exists");
+      const code = errorCode(caught);
+      if (isRegister && code === "first-name-required") firstCheck.reject(code);
+      else if (isRegister && code === "last-name-required") lastCheck.reject(code);
+      else if (isRegister && isAccountExists(caught)) emailCheck.reject("account-exists");
       else setError(caught);
     } finally {
       setPending(false);
@@ -221,6 +240,38 @@ const AuthCard = () => {
     <section className="card form-card auth-card" ref={cardRef} id="organiser-login">
       <h2>{isRegister ? t("home.registerTitle") : t("home.loginTitle")}</h2>
       <form className="stack" onSubmit={onSubmit} noValidate>
+        {isRegister ? (
+          <>
+            <Field label={t("home.firstName")} required issue={firstCheck.shown}>
+              {({ invalid, describedBy }) => (
+                <input
+                  autoComplete="given-name"
+                  value={firstName}
+                  onChange={(event) => setFirstName(event.target.value)}
+                  onBlur={firstCheck.touch}
+                  required
+                  maxLength={40}
+                  aria-invalid={invalid || undefined}
+                  aria-describedby={describedBy}
+                />
+              )}
+            </Field>
+            <Field label={t("home.lastName")} required issue={lastCheck.shown}>
+              {({ invalid, describedBy }) => (
+                <input
+                  autoComplete="family-name"
+                  value={lastName}
+                  onChange={(event) => setLastName(event.target.value)}
+                  onBlur={lastCheck.touch}
+                  required
+                  maxLength={40}
+                  aria-invalid={invalid || undefined}
+                  aria-describedby={describedBy}
+                />
+              )}
+            </Field>
+          </>
+        ) : null}
         <Field label={t("home.email")} required issue={emailCheck.shown}>
           {({ invalid, describedBy }) => (
             <input
@@ -257,7 +308,7 @@ const AuthCard = () => {
         <button
           className="button"
           type="submit"
-          disabled={emailCheck.blocking || passwordCheck.blocking || pending}
+          disabled={emailCheck.blocking || passwordCheck.blocking || registerBlocked || pending}
         >
           {pending ? t("home.working") : isRegister ? t("home.register") : t("home.login")}
         </button>

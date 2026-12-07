@@ -2,6 +2,8 @@ import assert from "assert";
 import {
   accessCodeIssue,
   emailIssue,
+  firstNameIssue,
+  lastNameIssue,
   parsePriceText,
   partyNameIssue,
   passwordIssue,
@@ -22,6 +24,16 @@ describe("form issues", function () {
   it("rejects an empty party name and an empty person name", function () {
     assert.strictEqual(partyNameIssue("   "), "party-name-required");
     assert.strictEqual(personNameIssue(" "), "name-required");
+  });
+
+  it("accepts a first and last name", function () {
+    assert.strictEqual(firstNameIssue(" Ada "), null);
+    assert.strictEqual(lastNameIssue("Lovelace"), null);
+  });
+
+  it("rejects an empty first or last name", function () {
+    assert.strictEqual(firstNameIssue(" "), "first-name-required");
+    assert.strictEqual(lastNameIssue(""), "last-name-required");
   });
 
   it("accepts an email address", function () {

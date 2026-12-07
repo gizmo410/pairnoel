@@ -30,6 +30,13 @@ describe("messageFor", function () {
     );
   });
 
+  it("maps a missing first name to its message", function () {
+    assert.strictEqual(
+      messageFor({ error: "first-name-required" }, t),
+      "errors.first-name-required",
+    );
+  });
+
   it("keeps an unknown failure generic", function () {
     const error = { error: 500, reason: "Something else" };
     assert.strictEqual(isAccountExists(error), false);

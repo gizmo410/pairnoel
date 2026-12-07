@@ -1,5 +1,6 @@
 import assert from "assert";
 import {
+  cleanGivenName,
   cleanPartyName,
   cleanPersonName,
   cleanPrice,
@@ -9,6 +10,7 @@ import {
   isEmail,
   isShareToken,
   nameKey,
+  participantNameFromAccount,
 } from "./validate";
 
 describe("validate", function () {
@@ -25,6 +27,25 @@ describe("validate", function () {
   it("accepts a person name at the limit", function () {
     const name = "n".repeat(40);
     assert.strictEqual(cleanPersonName(`  ${name}  `), name);
+  });
+
+  it("accepts a given name and rejects an empty or long one", function () {
+    assert.strictEqual(cleanGivenName("  Ada  "), "Ada");
+    assert.strictEqual(cleanGivenName("   "), "");
+    assert.strictEqual(cleanGivenName("n".repeat(41)), "");
+    assert.strictEqual(cleanGivenName(null), "");
+  });
+
+  it("uses the account name when it fits, and the first name when it does not", function () {
+    assert.strictEqual(
+      participantNameFromAccount({ firstName: "Yves", lastName: "Hulet" }, "Nope"),
+      "Yves Hulet",
+    );
+    assert.strictEqual(
+      participantNameFromAccount({ firstName: "A".repeat(30), lastName: "B".repeat(30) }, "Nope"),
+      "A".repeat(30),
+    );
+    assert.strictEqual(participantNameFromAccount({}, "  Cam "), "Cam");
   });
 
   it("builds a case-insensitive name key", function () {

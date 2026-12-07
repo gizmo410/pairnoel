@@ -7,6 +7,7 @@ import {
   brevoApiKey,
   buildBrevoMessage,
   deliverAccountMails,
+  partyInviteMail,
   sendBrevoMessage,
   welcomeMessage,
 } from "./mail";
@@ -116,36 +117,48 @@ describe("sendBrevoMessage", function () {
 });
 
 describe("welcomeMessage", function () {
-  it("uses French and Dutch for those languages", function () {
-    assert.match(welcomeMessage("fr").text, /confiance/);
-    assert.match(welcomeMessage("nl").subject, /Pairnoel-account/);
-    assert.match(welcomeMessage("nl").text, /vertrouwen/);
+  it("uses French and Dutch for those languages and greets the person", function () {
+    assert.match(welcomeMessage("fr", "Ada", "Lovelace").text, /confiance/);
+    assert.match(welcomeMessage("fr", "Ada", "Lovelace").text, /Ada Lovelace/);
+    assert.match(welcomeMessage("nl", "Ada", "Lovelace").subject, /Pairnoel-account/);
+    assert.match(welcomeMessage("nl", "Ada", "Lovelace").text, /vertrouwen/);
+    assert.match(welcomeMessage("en", "Ada", "Lovelace").html, /Hello Ada Lovelace/);
   });
 
-  it("uses English for an unknown language", function () {
-    assert.strictEqual(welcomeMessage("de").subject, welcomeMessage("en").subject);
-    assert.match(welcomeMessage("").text, /trusting Pairnoel/);
+  it("uses English for an unknown language and escapes the name", function () {
+    assert.strictEqual(
+      welcomeMessage("de", "Ada", "Lovelace").subject,
+      welcomeMessage("en", "Ada", "Lovelace").subject,
+    );
+    assert.match(welcomeMessage("", "Ada", "Lovelace").text, /trusting Pairnoel/);
+    assert.match(welcomeMessage("en", "A<da", "L&ove").html, /A&lt;da L&amp;ove/);
+    assert.doesNotMatch(welcomeMessage("en", "A<da", "L&ove").html, /A<da/);
   });
 });
 
 describe("accountCreationMails", function () {
   it("welcomes the new account and notifies the organiser inbox", function () {
-    const mails = accountCreationMails("ada@pairnoel.test", "fr");
+    const mails = accountCreationMails("ada@pairnoel.test", "fr", "Ada", "Lovelace");
     assert.strictEqual(mails.length, 2);
     assert.strictEqual(mails[0].to, "ada@pairnoel.test");
     assert.match(mails[0].text, /confiance/);
+    assert.match(mails[0].text, /Ada Lovelace/);
     assert.strictEqual(mails[1].to, ACCOUNT_NOTICE_TO);
     assert.strictEqual(mails[1].subject, "New Pairnoel account");
     assert.match(mails[1].text, /ada@pairnoel\.test/);
+    assert.match(mails[1].text, /Ada Lovelace/);
     assert.match(mails[1].html, /ada@pairnoel\.test/);
-    const escaped = accountCreationMails('a<b>&"@pairnoel.test', "en")[1].html;
-    assert.match(escaped, /a&lt;b&gt;&amp;&quot;@pairnoel\.test/);
+    assert.match(mails[1].html, /Ada Lovelace/);
+    const escaped = accountCreationMails('a<b>&"@pairnoel.test', "en", "A<da", "L&ove");
+    assert.match(escaped[0].html, /A&lt;da L&amp;ove/);
+    assert.match(escaped[1].html, /a&lt;b&gt;&amp;&quot;@pairnoel\.test/);
+    assert.match(escaped[1].html, /A&lt;da L&amp;ove/);
   });
 
   it("stays quiet for test accounts", function () {
-    assert.deepStrictEqual(accountCreationMails("ada@giftmas.test", "fr"), []);
-    assert.deepStrictEqual(accountCreationMails("Ada@Example.com", "en"), []);
-    assert.deepStrictEqual(accountCreationMails("", "en"), []);
+    assert.deepStrictEqual(accountCreationMails("ada@giftmas.test", "fr", "Ada", "Lovelace"), []);
+    assert.deepStrictEqual(accountCreationMails("Ada@Example.com", "en", "Ada", "Lovelace"), []);
+    assert.deepStrictEqual(accountCreationMails("", "en", "Ada", "Lovelace"), []);
   });
 
   it("still sends the notice when the welcome fails", async function () {
@@ -155,15 +168,56 @@ describe("accountCreationMails", function () {
     const original = console.error;
     console.error = (...args) => errors.push(args);
     try {
-      await deliverAccountMails(accountCreationMails("ada@pairnoel.test", "en"), async (mail) => {
-        attempts += 1;
-        if (attempts === 1) throw new Error("brevo down");
-        sent.push(mail.to);
-      });
+      await deliverAccountMails(
+        accountCreationMails("ada@pairnoel.test", "en", "Ada", "Lovelace"),
+        async (mail) => {
+          attempts += 1;
+          if (attempts === 1) throw new Error("brevo down");
+          sent.push(mail.to);
+        },
+      );
     } finally {
       console.error = original;
     }
     assert.deepStrictEqual(sent, [ACCOUNT_NOTICE_TO]);
     assert.deepStrictEqual(errors, [["account-mail-failed", "brevo down"]]);
+  });
+});
+
+describe("partyInviteMail", function () {
+  it("includes the party link and the private code", function () {
+    const mail = partyInviteMail(
+      { email: "ada@pairnoel.test", firstName: "Ada", lastName: "Lovelace", language: "en" },
+      { partyName: "Tree", url: "https://pairnoel.test/p/abc", code: "K7M3NP" },
+    );
+    assert.strictEqual(mail.to, "ada@pairnoel.test");
+    assert.match(mail.text, /Ada Lovelace/);
+    assert.match(mail.text, /https:\/\/pairnoel\.test\/p\/abc/);
+    assert.match(mail.text, /K7M3NP/);
+    assert.match(mail.html, /K7M3NP/);
+  });
+
+  it("stays quiet without a real address or a code, and escapes the party name", function () {
+    const details = { partyName: "<Tree>", url: "https://pairnoel.test/p/abc", code: "K7M3NP" };
+    assert.strictEqual(
+      partyInviteMail(
+        { email: "ada@giftmas.test", firstName: "Ada", lastName: "Lovelace" },
+        details,
+      ),
+      null,
+    );
+    assert.strictEqual(
+      partyInviteMail(
+        { email: "ada@pairnoel.test", firstName: "Ada", lastName: "Lovelace" },
+        { ...details, code: "" },
+      ),
+      null,
+    );
+    const mail = partyInviteMail(
+      { email: "ada@pairnoel.test", firstName: "Ada", lastName: "Lovelace", language: "fr" },
+      details,
+    );
+    assert.match(mail.html, /&lt;Tree&gt;/);
+    assert.doesNotMatch(mail.html, /<Tree>/);
   });
 });

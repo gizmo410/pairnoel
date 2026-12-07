@@ -9,18 +9,48 @@ const LANGUAGES = ["en", "fr", "nl"];
 const WELCOME = {
   en: {
     subject: "Your Pairnoel account is ready",
-    text: "Your account is created. Thank you for trusting Pairnoel with your Christmas. You can sign in and start a party whenever you like.",
-    html: "<p>Your account is created.</p><p>Thank you for trusting Pairnoel with your Christmas. You can sign in and start a party whenever you like.</p>",
+    text: (name) =>
+      `Hello ${name}. Your account is created. Thank you for trusting Pairnoel with your Christmas. You can sign in and start a party whenever you like.`,
+    html: (name) =>
+      `<p>Hello ${escapeHtml(name)}.</p><p>Your account is created.</p><p>Thank you for trusting Pairnoel with your Christmas. You can sign in and start a party whenever you like.</p>`,
   },
   fr: {
     subject: "Votre compte Pairnoel est prêt",
-    text: "Votre compte est créé. Merci de faire confiance à Pairnoel pour votre Noël. Vous pouvez vous connecter et créer une fête quand vous voulez.",
-    html: "<p>Votre compte est créé.</p><p>Merci de faire confiance à Pairnoel pour votre Noël. Vous pouvez vous connecter et créer une fête quand vous voulez.</p>",
+    text: (name) =>
+      `Bonjour ${name}. Votre compte est créé. Merci de faire confiance à Pairnoel pour votre Noël. Vous pouvez vous connecter et créer une fête quand vous voulez.`,
+    html: (name) =>
+      `<p>Bonjour ${escapeHtml(name)}.</p><p>Votre compte est créé.</p><p>Merci de faire confiance à Pairnoel pour votre Noël. Vous pouvez vous connecter et créer une fête quand vous voulez.</p>`,
   },
   nl: {
     subject: "Je Pairnoel-account is klaar",
-    text: "Je account is aangemaakt. Bedankt voor je vertrouwen in Pairnoel voor je kerst. Je kunt inloggen en een feest starten wanneer je wilt.",
-    html: "<p>Je account is aangemaakt.</p><p>Bedankt voor je vertrouwen in Pairnoel voor je kerst. Je kunt inloggen en een feest starten wanneer je wilt.</p>",
+    text: (name) =>
+      `Hallo ${name}. Je account is aangemaakt. Bedankt voor je vertrouwen in Pairnoel voor je kerst. Je kunt inloggen en een feest starten wanneer je wilt.`,
+    html: (name) =>
+      `<p>Hallo ${escapeHtml(name)}.</p><p>Je account is aangemaakt.</p><p>Bedankt voor je vertrouwen in Pairnoel voor je kerst. Je kunt inloggen en een feest starten wanneer je wilt.</p>`,
+  },
+};
+
+const INVITE = {
+  en: {
+    subject: (partyName) => `You have been added to ${partyName}`,
+    text: (details) =>
+      `Hello ${details.name}. You have been added to ${details.partyName}. Open ${details.url} and use your private code ${details.code}. Keep this code private. The link alone cannot draw a name.`,
+    html: (details) =>
+      `<p>Hello ${escapeHtml(details.name)}.</p><p>You have been added to ${escapeHtml(details.partyName)}. Open <a href="${escapeHtml(details.url)}">${escapeHtml(details.url)}</a> and use your private code ${escapeHtml(details.code)}. Keep this code private. The link alone cannot draw a name.</p>`,
+  },
+  fr: {
+    subject: (partyName) => `Vous avez été ajouté à ${partyName}`,
+    text: (details) =>
+      `Bonjour ${details.name}. Vous avez été ajouté à ${details.partyName}. Ouvrez ${details.url} et utilisez votre code privé ${details.code}. Gardez ce code pour vous. Le lien seul ne permet pas de tirer un nom.`,
+    html: (details) =>
+      `<p>Bonjour ${escapeHtml(details.name)}.</p><p>Vous avez été ajouté à ${escapeHtml(details.partyName)}. Ouvrez <a href="${escapeHtml(details.url)}">${escapeHtml(details.url)}</a> et utilisez votre code privé ${escapeHtml(details.code)}. Gardez ce code pour vous. Le lien seul ne permet pas de tirer un nom.</p>`,
+  },
+  nl: {
+    subject: (partyName) => `Je bent toegevoegd aan ${partyName}`,
+    text: (details) =>
+      `Hallo ${details.name}. Je bent toegevoegd aan ${details.partyName}. Open ${details.url} en gebruik je privécode ${details.code}. Houd deze code voor jezelf. Met alleen de link kan niemand een naam trekken.`,
+    html: (details) =>
+      `<p>Hallo ${escapeHtml(details.name)}.</p><p>Je bent toegevoegd aan ${escapeHtml(details.partyName)}. Open <a href="${escapeHtml(details.url)}">${escapeHtml(details.url)}</a> en gebruik je privécode ${escapeHtml(details.code)}. Houd deze code voor jezelf. Met alleen de link kan niemand een naam trekken.</p>`,
   },
 };
 
@@ -36,35 +66,75 @@ export function isQuietAddress(email) {
   return QUIET_ADDRESS.test(String(email || "").trim());
 }
 
-export function welcomeMessage(language) {
-  return { ...WELCOME[mailLanguage(language)] };
+export function welcomeMessage(language, firstName, lastName) {
+  const copy = WELCOME[mailLanguage(language)];
+  const name = personName(firstName, lastName);
+  return {
+    subject: copy.subject,
+    text: copy.text(name),
+    html: copy.html(name),
+  };
 }
 
-export function accountNoticeMessage(accountEmail) {
+export function accountNoticeMessage(accountEmail, firstName, lastName) {
   const email = String(accountEmail || "").trim();
-  const text = `A new Pairnoel account was created for ${email}.`;
+  const name = personName(firstName, lastName);
+  const text = `A new Pairnoel account was created for ${name} (${email}).`;
   return {
     to: ACCOUNT_NOTICE_TO,
     subject: "New Pairnoel account",
     text,
-    html: `<p>A new Pairnoel account was created for ${escapeHtml(email)}.</p>`,
+    html: `<p>A new Pairnoel account was created for ${escapeHtml(name)} (${escapeHtml(email)}).</p>`,
   };
 }
 
-export function accountCreationMails(accountEmail, language) {
+export function accountCreationMails(accountEmail, language, firstName, lastName) {
   const email = String(accountEmail || "").trim();
   if (!email || isQuietAddress(email)) return [];
-  const welcome = welcomeMessage(language);
-  return [{ to: email, ...welcome }, accountNoticeMessage(email)];
+  const welcome = welcomeMessage(language, firstName, lastName);
+  return [{ to: email, ...welcome }, accountNoticeMessage(email, firstName, lastName)];
 }
 
-export async function deliverAccountMails(mails, send) {
+export function partyInviteMessage({ language, firstName, lastName, partyName, url, code }) {
+  const copy = INVITE[mailLanguage(language)];
+  const details = {
+    name: personName(firstName, lastName),
+    partyName: String(partyName || "").trim(),
+    url: String(url || "").trim(),
+    code: String(code || "").trim(),
+  };
+  return {
+    subject: copy.subject(details.partyName),
+    text: copy.text(details),
+    html: copy.html(details),
+  };
+}
+
+export function partyInviteMail(account, { partyName, url, code }) {
+  const email = String(account?.email || "").trim();
+  const link = String(url || "").trim();
+  const accessCode = String(code || "").trim();
+  if (!email || isQuietAddress(email) || !link || !accessCode) return null;
+  return {
+    to: email,
+    ...partyInviteMessage({
+      language: account?.language,
+      firstName: account?.firstName,
+      lastName: account?.lastName,
+      partyName,
+      url: link,
+      code: accessCode,
+    }),
+  };
+}
+
+export async function deliverAccountMails(mails, send, logLabel = "account-mail-failed") {
   for (const mail of mails) {
     try {
       await send(mail);
     } catch (error) {
       const detail = error instanceof Error ? error.message : "unknown";
-      console.error("account-mail-failed", detail);
+      console.error(logLabel, detail);
     }
   }
 }
@@ -122,6 +192,12 @@ export async function sendBrevoMessage({ apiKey, fetchImpl = globalThis.fetch, m
   } catch {
     return null;
   }
+}
+
+function personName(firstName, lastName) {
+  return `${String(firstName || "").trim()} ${String(lastName || "").trim()}`
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function unquote(value) {

@@ -384,6 +384,54 @@ a:focus-visible {
   width: auto;
 }
 
+.name-suggest {
+  position: relative;
+  flex: 1 1 12rem;
+}
+
+.name-suggest input {
+  width: 100%;
+}
+
+.suggest-list {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 0.25rem);
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: 0.3rem;
+  list-style: none;
+  background: #fff;
+  border: 1px solid #e4d3bf;
+  border-radius: 0.8rem;
+  box-shadow: var(--shadow-card);
+}
+
+.suggest-option {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 0.45rem 0.6rem;
+  border: 0;
+  border-radius: 0.55rem;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.suggest-option[aria-selected="true"],
+.suggest-option:hover {
+  background: #f8efe4;
+}
+
+.suggest-email {
+  color: var(--color-muted);
+  font-size: 0.85rem;
+  font-weight: 650;
+}
+
 .button,
 a.button {
   display: inline-flex;

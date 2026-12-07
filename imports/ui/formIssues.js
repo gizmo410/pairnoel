@@ -1,5 +1,6 @@
 import {
   cleanEmail,
+  cleanGivenName,
   cleanPartyName,
   cleanPersonName,
   cleanPrice,
@@ -25,6 +26,14 @@ export function partyNameIssue(value) {
 
 export function personNameIssue(value) {
   return cleanPersonName(value) ? null : "name-required";
+}
+
+export function firstNameIssue(value) {
+  return cleanGivenName(value) ? null : "first-name-required";
+}
+
+export function lastNameIssue(value) {
+  return cleanGivenName(value) ? null : "last-name-required";
 }
 
 export function emailIssue(value) {

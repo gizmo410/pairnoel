@@ -14,6 +14,20 @@ DDPRateLimiter.addRule(
   {
     type: "method",
     name(name) {
+      return name === "users.search";
+    },
+    connectionId() {
+      return true;
+    },
+  },
+  30,
+  10000,
+);
+
+DDPRateLimiter.addRule(
+  {
+    type: "method",
+    name(name) {
       return anonymousMethods.has(name);
     },
     connectionId() {
