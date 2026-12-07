@@ -1,0 +1,28 @@
+---
+description: Deploy Pairnoel to Heroku when the user says "deploy to heroku"
+alwaysApply: false
+---
+
+# Deploy to Heroku
+
+When the user says "deploy to heroku", do only this. Do not search the repo, read `app.json`, or start the app locally.
+
+The `heroku` remote is `https://git.heroku.com/pairnoel.git`. The app is `pairnoel` in the EU. Heroku builds the slug. Do not run `meteor build`, `meteor deploy`, or `scripts/with-cleanup.sh`. Slug cleanup is `buildpack-run.sh` during the Heroku build.
+
+1. `git status -sb`. Stop if the tree is dirty or `HEAD` is not `master`. Deploy only the committed `master` tip.
+2. `git push heroku master`.
+3. `curl -sI -o /dev/null -w "%{http_code}\n" --max-time 20 https://pairnoel-d1057d70a1d0.herokuapp.com/`
+
+Success is a finished push (`master -> master`, a release number) and HTTP 200. Reply with the release and that URL.
+
+```sh
+# ✅ GOOD
+git push heroku master
+
+# ❌ BAD — local build, a different branch, or a config change
+meteor deploy pairnoel.meteorapp.com
+git push heroku some-feature
+heroku config:set ROOT_URL=...
+```
+
+Do not change Heroku config, buildpacks, or addons. If `git push` cannot authenticate, stop, quote the command and the error, and point the user to `heroku login`. Do not look for credentials.
