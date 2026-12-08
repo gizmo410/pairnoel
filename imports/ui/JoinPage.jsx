@@ -308,8 +308,13 @@ const DrawRoom = ({ membershipReady, party, participants, shareToken, userId }) 
               <p>{t("join.keepSecret")}</p>
             </div>
           ) : null}
-          {gifteeName && userId && selected.userId === userId ? (
-            <GifteeWishlist gifteeName={gifteeName} shareToken={shareToken} />
+          {gifteeName ? (
+            <GifteeWishlist
+              gifteeName={gifteeName}
+              shareToken={shareToken}
+              participantId={selected._id}
+              accessToken={accessToken}
+            />
           ) : null}
           {!gifteeName && ((pending && !unlocked) || (unlocked && selected.hasDrawn)) ? (
             <p className="status">{t("common.loading")}</p>
@@ -403,7 +408,7 @@ const DrawRoom = ({ membershipReady, party, participants, shareToken, userId }) 
   );
 };
 
-const GifteeWishlist = ({ gifteeName, shareToken }) => {
+const GifteeWishlist = ({ gifteeName, shareToken, participantId, accessToken }) => {
   const { t, i18n } = useTranslation();
   const [items, setItems] = useState([]);
   const [hasAccount, setHasAccount] = useState(null);
@@ -422,7 +427,7 @@ const GifteeWishlist = ({ gifteeName, shareToken }) => {
     let cancelled = false;
     setLoading(true);
     setReady(false);
-    Meteor.callAsync("wishlists.ofGiftee", shareToken)
+    Meteor.callAsync("wishlists.ofGiftee", shareToken, participantId, accessToken)
       .then((result) => {
         if (cancelled) return;
         const amount = result.budget ?? null;
@@ -441,14 +446,14 @@ const GifteeWishlist = ({ gifteeName, shareToken }) => {
     return () => {
       cancelled = true;
     };
-  }, [shareToken]);
+  }, [accessToken, participantId, shareToken]);
 
   useEffect(() => {
     if (!ready) return undefined;
     if (parsed === undefined || parsed === savedBudget.current) return undefined;
     const submitted = budget;
     const handle = window.setTimeout(() => {
-      Meteor.callAsync("wishlists.setBudget", shareToken, parsed)
+      Meteor.callAsync("wishlists.setBudget", shareToken, participantId, accessToken, parsed)
         .then((stored) => {
           savedBudget.current = stored;
         })
@@ -459,7 +464,7 @@ const GifteeWishlist = ({ gifteeName, shareToken }) => {
         });
     }, 400);
     return () => window.clearTimeout(handle);
-  }, [budget, parsed, ready, shareToken]);
+  }, [accessToken, budget, parsed, participantId, ready, shareToken]);
 
   if (loading) return <p className="status">{t("common.loading")}</p>;
   if (!hasAccount) return <p className="hint">{t("join.noWishlist", { name: gifteeName })}</p>;

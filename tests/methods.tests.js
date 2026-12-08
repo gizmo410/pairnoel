@@ -827,7 +827,7 @@ describe("party methods", function () {
     const partyId = await call("parties.create", ownerId, ["Tree"]);
     const party = await Parties.findOneAsync(partyId);
     const ada = await call("participants.join", adaId, [party.shareToken, "Ada"]);
-    await call("participants.join", beaId, [party.shareToken, "Bea"]);
+    const bea = await call("participants.join", beaId, [party.shareToken, "Bea"]);
 
     assert.strictEqual(
       await errorCode(() => call("wishlists.add", null, ["Scarf", "", "", null])),
@@ -878,19 +878,27 @@ describe("party methods", function () {
     assert.strictEqual((await WishlistItems.findOneAsync(itemId)).price, undefined);
 
     assert.strictEqual(
-      await errorCode(() => call("wishlists.ofGiftee", ownerId, [party.shareToken])),
-      "not-authorized",
+      await errorCode(() =>
+        call("wishlists.ofGiftee", ownerId, [party.shareToken, ada.participantId, ""]),
+      ),
+      "invalid-token",
     );
     assert.strictEqual(
-      await errorCode(() => call("wishlists.ofGiftee", strangerId, [party.shareToken])),
-      "not-authorized",
+      await errorCode(() =>
+        call("wishlists.ofGiftee", strangerId, [party.shareToken, ada.participantId, ""]),
+      ),
+      "invalid-token",
     );
     assert.strictEqual(
-      await errorCode(() => call("wishlists.ofGiftee", adaId, [party.shareToken])),
+      await errorCode(() =>
+        call("wishlists.ofGiftee", adaId, [party.shareToken, ada.participantId, ""]),
+      ),
       "not-drawn",
     );
     assert.strictEqual(
-      await errorCode(() => call("wishlists.ofGiftee", beaId, [party.shareToken])),
+      await errorCode(() =>
+        call("wishlists.ofGiftee", beaId, [party.shareToken, bea.participantId, ""]),
+      ),
       "not-drawn",
     );
     assert.strictEqual(
@@ -909,7 +917,11 @@ describe("party methods", function () {
     ]);
     assert.deepStrictEqual(revealed, { gifteeName: "Bea" });
 
-    const wishlist = await call("wishlists.ofGiftee", adaId, [party.shareToken]);
+    const wishlist = await call("wishlists.ofGiftee", adaId, [
+      party.shareToken,
+      ada.participantId,
+      "",
+    ]);
     assert.strictEqual(wishlist.hasAccount, true);
     assert.strictEqual(wishlist.budget, null);
     assert.strictEqual(wishlist.items.length, 1);
@@ -918,23 +930,36 @@ describe("party methods", function () {
     assert.strictEqual(wishlist.items[0].userId, undefined);
     assert.strictEqual(wishlist.items[0].price, undefined);
 
-    assert.strictEqual(await call("wishlists.setBudget", adaId, [party.shareToken, 15.5]), 15.5);
-    assert.strictEqual((await call("wishlists.ofGiftee", adaId, [party.shareToken])).budget, 15.5);
+    assert.strictEqual(
+      await call("wishlists.setBudget", adaId, [party.shareToken, ada.participantId, "", 15.5]),
+      15.5,
+    );
+    assert.strictEqual(
+      (await call("wishlists.ofGiftee", adaId, [party.shareToken, ada.participantId, ""])).budget,
+      15.5,
+    );
     assert.strictEqual(
       (await Assignments.findOneAsync({ partyId, participantId: ada.participantId })).budget,
       15.5,
     );
-    assert.strictEqual(await call("wishlists.setBudget", adaId, [party.shareToken, null]), null);
+    assert.strictEqual(
+      await call("wishlists.setBudget", adaId, [party.shareToken, ada.participantId, "", null]),
+      null,
+    );
     assert.strictEqual(
       (await Assignments.findOneAsync({ partyId, participantId: ada.participantId })).budget,
       undefined,
     );
     assert.strictEqual(
-      await errorCode(() => call("wishlists.setBudget", adaId, [party.shareToken, 1.234])),
+      await errorCode(() =>
+        call("wishlists.setBudget", adaId, [party.shareToken, ada.participantId, "", 1.234]),
+      ),
       "invalid-price",
     );
     assert.strictEqual(
-      await errorCode(() => call("wishlists.setBudget", beaId, [party.shareToken, 10])),
+      await errorCode(() =>
+        call("wishlists.setBudget", beaId, [party.shareToken, bea.participantId, "", 10]),
+      ),
       "not-drawn",
     );
 
@@ -955,11 +980,123 @@ describe("party methods", function () {
     await call("parties.addParticipant", ownerId, [partyId, "Cam"]);
     const drawn = await call("participants.draw", adaId, [party.shareToken, ada.participantId, ""]);
     assert.strictEqual(drawn.gifteeName, "Cam");
-    assert.deepStrictEqual(await call("wishlists.ofGiftee", adaId, [party.shareToken]), {
-      hasAccount: false,
-      items: [],
-      budget: null,
-    });
+    assert.deepStrictEqual(
+      await call("wishlists.ofGiftee", adaId, [party.shareToken, ada.participantId, ""]),
+      {
+        hasAccount: false,
+        items: [],
+        budget: null,
+      },
+    );
+  });
+
+  it("shows the giftee wishlist to a guest with their code", async function () {
+    const ownerId = await createOwner();
+    const beaId = await createOwner();
+    const strangerId = await createOwner();
+    const partyId = await call("parties.create", ownerId, ["Tree"]);
+    const party = await Parties.findOneAsync(partyId);
+    const otherPartyId = await call("parties.create", ownerId, ["Other"]);
+    const cam = await call("parties.addParticipant", ownerId, [otherPartyId, "Cam"]);
+    const ada = await call("participants.join", null, [party.shareToken, "Ada"]);
+    await call("participants.join", beaId, [party.shareToken, "Bea"]);
+    await call("wishlists.add", beaId, ["Scarf", "Wool", "https://shop.example/scarf", 20]);
+
+    assert.strictEqual(
+      await errorCode(() =>
+        call("wishlists.ofGiftee", null, [party.shareToken, ada.participantId, ada.accessToken]),
+      ),
+      "not-drawn",
+    );
+    assert.strictEqual(
+      await errorCode(() =>
+        call("wishlists.ofGiftee", null, [party.shareToken, ada.participantId, ""]),
+      ),
+      "invalid-token",
+    );
+    assert.strictEqual(
+      await errorCode(() =>
+        call("wishlists.ofGiftee", null, [party.shareToken, ada.participantId, cam.accessToken]),
+      ),
+      "invalid-token",
+    );
+    assert.strictEqual(
+      await errorCode(() =>
+        call("wishlists.ofGiftee", strangerId, [party.shareToken, ada.participantId, ""]),
+      ),
+      "invalid-token",
+    );
+
+    const drawn = await call("participants.draw", null, [
+      party.shareToken,
+      ada.participantId,
+      ada.accessToken,
+    ]);
+    assert.strictEqual(drawn.gifteeName, "Bea");
+
+    const wishlist = await call("wishlists.ofGiftee", null, [
+      party.shareToken,
+      ada.participantId,
+      ada.accessToken,
+    ]);
+    assert.strictEqual(wishlist.hasAccount, true);
+    assert.strictEqual(wishlist.budget, null);
+    assert.strictEqual(wishlist.items.length, 1);
+    assert.strictEqual(wishlist.items[0].title, "Scarf");
+    assert.strictEqual(wishlist.items[0].description, "Wool");
+    assert.strictEqual(wishlist.items[0].url, "https://shop.example/scarf");
+    assert.strictEqual(wishlist.items[0].price, 20);
+    assert.strictEqual(wishlist.items[0].userId, undefined);
+
+    assert.strictEqual(
+      await call("wishlists.setBudget", null, [
+        party.shareToken,
+        ada.participantId,
+        ada.accessToken,
+        15.5,
+      ]),
+      15.5,
+    );
+    assert.strictEqual(
+      (
+        await call("wishlists.ofGiftee", null, [
+          party.shareToken,
+          ada.participantId,
+          ada.accessToken,
+        ])
+      ).budget,
+      15.5,
+    );
+    assert.strictEqual(
+      await call("wishlists.setBudget", null, [
+        party.shareToken,
+        ada.participantId,
+        ada.accessToken,
+        null,
+      ]),
+      null,
+    );
+    assert.strictEqual(
+      (await Assignments.findOneAsync({ partyId, participantId: ada.participantId })).budget,
+      undefined,
+    );
+    assert.strictEqual(
+      await errorCode(() =>
+        call("wishlists.ofGiftee", null, [party.shareToken, ada.participantId, ""]),
+      ),
+      "invalid-token",
+    );
+    assert.strictEqual(
+      await errorCode(() =>
+        call("wishlists.setBudget", null, [
+          party.shareToken,
+          ada.participantId,
+          cam.accessToken,
+          10,
+        ]),
+      ),
+      "invalid-token",
+    );
   });
 
   it("finds accounts from the second character and hides everything else", async function () {

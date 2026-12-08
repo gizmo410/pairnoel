@@ -187,11 +187,9 @@ function publicWishlistItem(item) {
   return copy;
 }
 
-async function requireDrawnMember(shareToken, userId) {
-  if (!userId) throw new Meteor.Error("not-authorized");
+async function requireDrawnGiver(shareToken, participantId, accessToken, userId) {
   const party = await partyByToken(shareToken);
-  const participant = await Participants.findOneAsync({ partyId: party._id, userId });
-  if (!participant) throw new Meteor.Error("not-authorized");
+  const participant = await requireAccess(party, participantId, accessToken, userId);
   const assignment = await Assignments.findOneAsync({
     partyId: party._id,
     participantId: participant._id,
@@ -566,9 +564,16 @@ Meteor.methods({
     if (!removed) throw new Meteor.Error("item-not-found");
   },
 
-  async "wishlists.ofGiftee"(shareToken) {
+  async "wishlists.ofGiftee"(shareToken, participantId, accessToken) {
     check(shareToken, String);
-    const { assignment } = await requireDrawnMember(shareToken, this.userId);
+    check(participantId, String);
+    check(accessToken, String);
+    const { assignment } = await requireDrawnGiver(
+      shareToken,
+      participantId,
+      accessToken,
+      this.userId,
+    );
     const giftee = await Participants.findOneAsync({
       _id: assignment.gifteeId,
       partyId: assignment.partyId,
@@ -583,10 +588,17 @@ Meteor.methods({
     return { hasAccount: true, items: items.map(publicWishlistItem), budget };
   },
 
-  async "wishlists.setBudget"(shareToken, budget) {
+  async "wishlists.setBudget"(shareToken, participantId, accessToken, budget) {
     check(shareToken, String);
+    check(participantId, String);
+    check(accessToken, String);
     check(budget, Match.OneOf(Number, null));
-    const { assignment } = await requireDrawnMember(shareToken, this.userId);
+    const { assignment } = await requireDrawnGiver(
+      shareToken,
+      participantId,
+      accessToken,
+      this.userId,
+    );
     if (budget === null) {
       await Assignments.updateAsync({ _id: assignment._id }, { $unset: { budget: "" } });
       return null;
