@@ -13,6 +13,7 @@ import {
   wishlistTitleIssue,
   wishlistUrlIssue,
 } from "./formIssues";
+import { formatPrice } from "./priceFormat";
 
 const emptyForm = {
   title: "",
@@ -69,7 +70,6 @@ const WishlistEditor = ({ items }) => {
   );
   const urlCheck = useShownIssue(form.url, wishlistUrlIssue(form.url));
   const priceCheck = useShownIssue(form.price, priceIssue(form.price));
-  const priceFormat = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 2 });
   const formBlocking =
     titleCheck.blocking || descriptionCheck.blocking || urlCheck.blocking || priceCheck.blocking;
 
@@ -226,7 +226,7 @@ const WishlistEditor = ({ items }) => {
                 </a>
               ) : null}
               {item.price !== null && item.price !== undefined ? (
-                <p className="hint">{priceFormat.format(item.price)}</p>
+                <p className="hint">{formatPrice(i18n.language, item.price)}</p>
               ) : null}
               <div className="wishlist-actions">
                 <button

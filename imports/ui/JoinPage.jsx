@@ -12,6 +12,7 @@ import { DrawCelebration } from "./DrawCelebration";
 import { errorCode, messageFor } from "./errors";
 import { Field, useShownIssue } from "./Field";
 import { accessCodeIssue, parsePriceText, personNameIssue, priceIssue } from "./formIssues";
+import { formatPrice } from "./priceFormat";
 
 export const JoinPage = () => {
   const { t } = useTranslation();
@@ -411,7 +412,6 @@ const GifteeWishlist = ({ gifteeName, shareToken }) => {
   const [loading, setLoading] = useState(true);
   const [ready, setReady] = useState(false);
   const savedBudget = useRef(null);
-  const priceFormat = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 2 });
   const budgetCheck = useShownIssue(budget, priceIssue(budget));
   const rejectBudget = useRef(budgetCheck.reject);
   rejectBudget.current = budgetCheck.reject;
@@ -499,7 +499,7 @@ const GifteeWishlist = ({ gifteeName, shareToken }) => {
                 </a>
               ) : null}
               {item.price !== null && item.price !== undefined ? (
-                <p className="hint">{priceFormat.format(item.price)}</p>
+                <p className="hint">{formatPrice(i18n.language, item.price)}</p>
               ) : null}
             </li>
           ))}
