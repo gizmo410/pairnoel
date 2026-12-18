@@ -198,6 +198,17 @@ async function requireDrawnGiver(shareToken, participantId, accessToken, userId)
   return { party, participant, assignment };
 }
 
+async function accountIdForGiftee(party, giftee) {
+  if (giftee.userId) return giftee.userId;
+  const rows = await Participants.find(
+    { ownerId: party.ownerId, nameKey: giftee.nameKey, userId: { $exists: true } },
+    { fields: { userId: 1 } },
+  ).fetchAsync();
+  const ids = new Set(rows.map((row) => row.userId));
+  if (ids.size !== 1) return null;
+  return [...ids][0];
+}
+
 async function avoidPairsFor(party, participants) {
   const earlier = await Parties.find(
     { ownerId: party.ownerId, createdAt: { $lt: party.createdAt } },
@@ -568,7 +579,7 @@ Meteor.methods({
     check(shareToken, String);
     check(participantId, String);
     check(accessToken, String);
-    const { assignment } = await requireDrawnGiver(
+    const { party, assignment } = await requireDrawnGiver(
       shareToken,
       participantId,
       accessToken,
@@ -580,9 +591,10 @@ Meteor.methods({
     });
     if (!giftee) throw new Meteor.Error("participant-not-found");
     const budget = assignment.budget ?? null;
-    if (!giftee.userId) return { hasAccount: false, items: [], budget };
+    const accountId = await accountIdForGiftee(party, giftee);
+    if (!accountId) return { hasAccount: false, items: [], budget };
     const items = await WishlistItems.find(
-      { userId: giftee.userId },
+      { userId: accountId },
       { sort: { createdAt: 1 } },
     ).fetchAsync();
     return { hasAccount: true, items: items.map(publicWishlistItem), budget };

@@ -990,6 +990,117 @@ describe("party methods", function () {
     );
   });
 
+  it("shows a wishlist from the same name in another event of the host", async function () {
+    const ownerId = await createOwner();
+    const beaId = await createOwner({ firstName: "Bea", lastName: "Stone" });
+    const adaId = await createOwner();
+    const firstId = await call("parties.create", ownerId, ["Tree"]);
+    await call("parties.addParticipant", ownerId, [firstId, "Bea Stone", beaId]);
+    await call("wishlists.add", beaId, ["Wool scarf", "Soft", "", null]);
+
+    const secondId = await call("parties.create", ownerId, ["Dinner"]);
+    const second = await Parties.findOneAsync(secondId);
+    const bea = await call("parties.addParticipant", ownerId, [secondId, "Bea Stone"]);
+    const ada = await call("participants.join", adaId, [second.shareToken, "Ada"]);
+    const drawn = await call("participants.draw", adaId, [
+      second.shareToken,
+      ada.participantId,
+      "",
+    ]);
+    assert.strictEqual(drawn.gifteeName, "Bea Stone");
+
+    const wishlist = await call("wishlists.ofGiftee", adaId, [
+      second.shareToken,
+      ada.participantId,
+      "",
+    ]);
+    assert.strictEqual(wishlist.hasAccount, true);
+    assert.strictEqual(wishlist.budget, null);
+    assert.strictEqual(wishlist.items.length, 1);
+    assert.strictEqual(wishlist.items[0].title, "Wool scarf");
+    assert.strictEqual(wishlist.items[0].description, "Soft");
+    assert.strictEqual(wishlist.items[0].userId, undefined);
+    assert.strictEqual((await Participants.findOneAsync(bea.participantId)).userId, undefined);
+  });
+
+  it("does not show a wishlist from another host's event", async function () {
+    const ownerId = await createOwner();
+    const otherOwnerId = await createOwner();
+    const beaId = await createOwner({ firstName: "Bea", lastName: "Stone" });
+    const adaId = await createOwner();
+    const otherPartyId = await call("parties.create", otherOwnerId, ["Other"]);
+    await call("parties.addParticipant", otherOwnerId, [otherPartyId, "Bea Stone", beaId]);
+    await call("wishlists.add", beaId, ["Wool scarf", "", "", null]);
+
+    const partyId = await call("parties.create", ownerId, ["Tree"]);
+    const party = await Parties.findOneAsync(partyId);
+    await call("parties.addParticipant", ownerId, [partyId, "Bea Stone"]);
+    const ada = await call("participants.join", adaId, [party.shareToken, "Ada"]);
+    const drawn = await call("participants.draw", adaId, [party.shareToken, ada.participantId, ""]);
+    assert.strictEqual(drawn.gifteeName, "Bea Stone");
+    assert.deepStrictEqual(
+      await call("wishlists.ofGiftee", adaId, [party.shareToken, ada.participantId, ""]),
+      {
+        hasAccount: false,
+        items: [],
+        budget: null,
+      },
+    );
+  });
+
+  it("does not guess a wishlist when two accounts share the name", async function () {
+    const ownerId = await createOwner();
+    const beaId = await createOwner({ firstName: "Bea", lastName: "Stone" });
+    const otherBeaId = await createOwner({ firstName: "Bea", lastName: "Stone" });
+    const adaId = await createOwner();
+    const camId = await createOwner();
+
+    const firstId = await call("parties.create", ownerId, ["Tree"]);
+    const first = await Parties.findOneAsync(firstId);
+    await call("parties.addParticipant", ownerId, [firstId, "Bea Stone", beaId]);
+    const ada = await call("participants.join", adaId, [first.shareToken, "Ada"]);
+    await call("wishlists.add", beaId, ["Wool scarf", "", "", null]);
+
+    const secondId = await call("parties.create", ownerId, ["Dinner"]);
+    await call("parties.addParticipant", ownerId, [secondId, "Bea Stone", otherBeaId]);
+    await call("wishlists.add", otherBeaId, ["Hat", "", "", null]);
+
+    const thirdId = await call("parties.create", ownerId, ["Eve"]);
+    const third = await Parties.findOneAsync(thirdId);
+    await call("parties.addParticipant", ownerId, [thirdId, "Bea Stone"]);
+    const cam = await call("participants.join", camId, [third.shareToken, "Cam"]);
+    const drawn = await call("participants.draw", camId, [
+      third.shareToken,
+      cam.participantId,
+      "",
+    ]);
+    assert.strictEqual(drawn.gifteeName, "Bea Stone");
+    assert.deepStrictEqual(
+      await call("wishlists.ofGiftee", camId, [third.shareToken, cam.participantId, ""]),
+      {
+        hasAccount: false,
+        items: [],
+        budget: null,
+      },
+    );
+
+    const linked = await call("participants.draw", adaId, [
+      first.shareToken,
+      ada.participantId,
+      "",
+    ]);
+    assert.strictEqual(linked.gifteeName, "Bea Stone");
+    const own = await call("wishlists.ofGiftee", adaId, [
+      first.shareToken,
+      ada.participantId,
+      "",
+    ]);
+    assert.strictEqual(own.hasAccount, true);
+    assert.strictEqual(own.items.length, 1);
+    assert.strictEqual(own.items[0].title, "Wool scarf");
+    assert.strictEqual(own.items[0].userId, undefined);
+  });
+
   it("shows the giftee wishlist to a guest with their code", async function () {
     const ownerId = await createOwner();
     const beaId = await createOwner();
